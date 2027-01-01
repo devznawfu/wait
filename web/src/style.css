@@ -1,0 +1,40 @@
+@import 'tailwindcss';
+
+@font-face { font-family: Chango; src: url(./fonts/chango.woff2) format('woff2'); font-display: swap }
+@font-face { font-family: Nunito; src: url(./fonts/nunito.woff2) format('woff2'); font-weight: 600 800; font-display: swap }
+
+@theme {
+  --font-sans: Nunito, system-ui, sans-serif;
+  --font-loud: Chango, Nunito, sans-serif;
+  --color-ink: #1a100d;
+  --color-paper: #fff6df;
+  --color-wall: #f1e5c6;
+  --color-lace: #2f8350;
+  --color-brick: #a33b22;
+  --color-focus: #2f5590;
+}
+
+/* A phone held sideways */
+@custom-variant short (@media (max-height: 480px));
+
+@layer base {
+  html, body, #root { height: 100%; overflow: hidden }
+  body { background: var(--color-wall); color: var(--color-ink); font-weight: 600; color-scheme: light }
+  button { cursor: pointer }
+  :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px }
+}
+
+@utility btn {
+  min-height: 44px; padding: 0 14px; border: 3px solid var(--color-ink); border-radius: 12px; background: var(--color-paper); font-weight: 800;
+  &:hover { background: #fff }
+  &[aria-pressed='true'], &[aria-expanded='true'] { background: var(--color-lace); color: #fff }
+}
+
+.bubble {
+  position: absolute; left: 0; top: 0; width: max-content; max-width: min(15rem, 60vw); padding: 5px 13px;
+  border: 3px solid var(--color-ink); border-radius: 16px; background: #fff; font-weight: 800; text-align: center;
+  &::after {
+    content: ''; position: absolute; left: calc(50% - 7px); bottom: -9px; width: 12px; height: 12px; background: #fff;
+    border: solid var(--color-ink); border-width: 0 3px 3px 0; transform: rotate(45deg);
+  }
+}
