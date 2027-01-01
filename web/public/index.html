@@ -43,6 +43,8 @@ nav{display:flex!important;flex-wrap:wrap;justify-content:center;column-gap:22px
 nav div{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}nav button{pointer-events:auto}
 button{min-height:44px;padding:0 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df;color:inherit;font:800 16px Nunito,sans-serif;cursor:pointer}
 button:disabled{opacity:.5}button:hover{background:#fff}button[aria-pressed=true]{background:#2f8350;color:#fff}
+[hidden]{display:none!important}
+body.no3d{background:#eddcae url(preview.jpg) 36% 50%/cover}.no3d #note,.no3d #about{width:fit-content;padding:6px 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df}.no3d #stage,.no3d #peek,.no3d #term,.no3d nav div{display:none!important}
 button:focus-visible{outline:3px solid #2f5590;outline-offset:3px}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
@@ -59,13 +61,23 @@ button:focus-visible{outline:3px solid #2f5590;outline-offset:3px}
 <p id="source"><span id="from">Sample log</span><label for="csv">Load my ismis_audit.csv</label><input id="csv" type="file" accept=".csv,text/csv"></p>
 </section>
 <nav><div id="move" role="group" aria-label="What happens"></div><div id="who" role="group" aria-label="Which cat"></div><div id="ears" role="group" aria-label="Voice and sound"><button id="talk" aria-pressed="false">Talk to the cat</button><button id="sound" aria-pressed="true">Sound on</button></div></nav>
-<script type="module">
+<script>
+function noScene(why) {
+  document.body.classList.add('no3d')
+  document.getElementById('note').textContent = why
+}
+</script>
+<script type="module" onerror="noScene('The 3D part did not load, so here is a picture of it waiting. Reload to try again.')">
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 const stage = document.getElementById('stage'), note = document.getElementById('note')
-const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true })
+let renderer
+try { renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true }) } catch (e) {
+  noScene('This browser cannot show 3D, so here is a picture of it waiting.')
+  throw e
+}
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
 stage.append(renderer.domElement)
 
@@ -84,6 +96,9 @@ controls.maxAzimuthAngle = .75
 const CAT = -.46, DESK = { x: .52, z: .02, turn: -.42 }
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
 const mix = (a, b, t) => a + (b - a) * t
+// Small things to remember between visits. Storage can be blocked, which is fine.
+const recall = k => { try { return localStorage.getItem('wait.' + k) } catch { return null } }
+const remember = (k, v) => { try { localStorage.setItem('wait.' + k, v) } catch {} }
 
 // ---- Light ----
 // Nothing in the models reacts to light, so the room is lit by tinting every color at once.
@@ -525,9 +540,10 @@ const moves = {
   'Still down': ['check_failed', 'wait', 'error', 'night', 21 * 60 + 47],
   'ISMIS is up!': ['celebrate', 'celebrate_loop', 'up', 'sunrise', 30 * 60],
 }
-let who = 'Him', move = 'Blank stare', after = null
+let who = cats[recall('cat')] ? recall('cat') : 'Him', move = 'Blank stare', after = null
 function clip(name, once, fade) {
   for (const c of Object.values(cats)) {
+    if (!c.group) continue
     const next = c.clips[name], prev = c.now
     next.reset()
     next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat)
@@ -551,7 +567,7 @@ function play(name) {
   press()
 }
 function press() {
-  for (const [name, c] of Object.entries(cats)) c.group.visible = name === who
+  for (const [name, c] of Object.entries(cats)) if (c.group) c.group.visible = name === who
   for (const b of document.querySelectorAll('#move button, #who button')) b.setAttribute('aria-pressed', b.textContent === who || b.textContent === move)
 }
 function button(id, name, act) {
@@ -562,7 +578,7 @@ function button(id, name, act) {
   document.getElementById(id).append(b)
 }
 for (const name in moves) button('move', name, () => play(name))
-for (const name in cats) button('who', name, () => { who = name; react = null; press() })
+for (const name in cats) button('who', name, () => pick(name))
 
 // ---- Sounds, all made in code ----
 let audio = null, sound = true
@@ -662,14 +678,14 @@ function poke(part) {
   if (words) spawn(p.art ??= word(p.say, p.color, 84), at(cats[who], 'head', rnd(.2, .34), rnd(.4, .55), .3), { life: 1.3, from: .12, to: .36, wide: 2, move: [.05, .2, 0], spin0: rnd(-.15, .15), front: true })
 }
 addEventListener('pointerup', e => {
-  if (!down || down.crt || e.target !== renderer.domElement || !cats[who].group) return
+  if (!down || down.crt || e.target !== renderer.domElement || !cats[who]?.group) return
   if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return
   const part = partAt(e.clientX, e.clientY)
   if (part) poke(part)
 })
 const gaze = { x: 0, y: 0, tx: 0, ty: 0 }
 addEventListener('pointermove', e => {
-  if (!cats[who].group) return
+  if (!cats[who]?.group) return
   at(cats[who], 'head', 0, .25)
   seen.copy(spot).project(camera)
   const dx = e.clientX - (seen.x + 1) / 2 * innerWidth, dy = e.clientY - (1 - seen.y) / 2 * innerHeight, d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 220)
@@ -679,6 +695,7 @@ addEventListener('pointermove', e => {
 
 // ---- Talking: it listens, waits for you to finish, then says it back in a cat voice ----
 // The recording only ever lives in this page's memory and is dropped after playback.
+const HINT = 'Point at the computer, poke the cat, or talk to it.'
 const talk = { on: false, state: 'off', chunks: [], size: 0, lead: [], calm: 0, floor: .004, level: 0 }
 const talkButton = document.getElementById('talk'), hint = note
 const tell = t => { hint.textContent = t }
@@ -715,7 +732,7 @@ function stopTalking() {
   talkButton.classList.remove('live')
   talkButton.textContent = 'Talk to the cat'
   talkButton.setAttribute('aria-pressed', false)
-  tell('Point at the computer, poke the cat, or talk to it.')
+  tell(HINT)
 }
 function hear(block) {
   if (talk.state !== 'listening' && talk.state !== 'hearing') return
@@ -749,6 +766,14 @@ function repeat() {
   s.onended = () => { talk.playing = talk.meter = null; setTimeout(() => { if (talk.on) talk.state = 'listening' }, 250) }
   s.start()
 }
+// No button where there is no microphone to use, or no HTTPS
+async function findMic() {
+  let found = false
+  try { found = !!navigator.mediaDevices.getUserMedia && (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'audioinput') } catch {}
+  talkButton.hidden = !found
+}
+findMic()
+navigator.mediaDevices?.addEventListener?.('devicechange', findMic)
 talkButton.onclick = () => talk.on ? stopTalking() : startTalking()
 addEventListener('visibilitychange', () => { if (document.hidden) stopTalking() })
 document.getElementById('sound').onclick = e => {
@@ -840,17 +865,20 @@ const jobs = [loader.loadAsync('room.glb').then(g => {
   scene.add(g.scene)
   queue(false)
 })]
-jobs.push(...Object.values(cats).map(async c => {
-  const g = await loader.loadAsync(c.file)
-  g.scene.traverse(o => { o.frustumCulled = false })
-  c.group = g.scene
-  c.group.position.x = CAT
-  lightable(c.group)      // before the shadow is added, or the shadow would be tinted too
-  castShadow(c.group)
-  scene.add(c.group)
-  c.mixer = new THREE.AnimationMixer(g.scene)
-  c.clips = Object.fromEntries(g.animations.map(a => [a.name, c.mixer.clipAction(a)]))
-}))
+// Each cat is a few MB, so only the chosen one is downloaded
+function loadCat(c) {
+  return c.job ??= loader.loadAsync(c.file, e => { if (c === cats[who]) progress(e.total ? e.loaded / e.total : 0) }).then(g => {
+    g.scene.traverse(o => { o.frustumCulled = false })
+    g.scene.position.x = CAT
+    lightable(g.scene)      // before the shadow is added, or the shadow would be tinted too
+    castShadow(g.scene)
+    scene.add(g.scene)
+    c.mixer = new THREE.AnimationMixer(g.scene)
+    c.clips = Object.fromEntries(g.animations.map(a => [a.name, c.mixer.clipAction(a)]))
+    c.mixer.addEventListener('finished', () => { if (after) { const next = after; after = null; clip(next, false, next === 'wait' ? .3 : 0) } })
+    c.group = g.scene
+  }).catch(e => { c.job = null; throw e })
+}
 jobs.push(loader.loadAsync('monitor.glb').then(g => {
   g.scene.position.set(DESK.x, 0, DESK.z)
   g.scene.rotation.y = DESK.turn
@@ -870,11 +898,11 @@ renderer.setAnimationLoop(now => {
   last = now
   unpose()
   for (const c of Object.values(cats)) c.mixer?.update(window.hold ? 0 : dt)
-  if (cats[who].now && !window.hold) overlay(cats[who], dt)
+  if (cats[who]?.now && !window.hold) overlay(cats[who], dt)
   draw(calm ? .3 : now / 1000)
   controls.update()
   liveRoom(now / 1000, dt)
-  if (!window.hold && cats[who].now) cues(cats[who])
+  if (!window.hold && cats[who]?.now) cues(cats[who])
   if (!calm && !window.hold) {
     jolt *= Math.exp(-dt * 11)
     stage.style.transform = jolt > .03 ? `translate(${rnd(-5, 5) * jolt}px,${rnd(-5, 5) * jolt}px)` : ''
@@ -883,15 +911,30 @@ renderer.setAnimationLoop(now => {
   place()
   renderer.render(scene, camera)
 })
-Promise.all(jobs).then(() => {
-  cats.Him.mixer.addEventListener('finished', () => { if (after) { const next = after; after = null; clip(next, false, next === 'wait' ? .3 : 0) } })
-  for (const b of document.querySelectorAll('nav button')) b.disabled = false
-  note.textContent = 'Point at the computer, poke the cat, or talk to it.'
-  if (calm) press()
-  else play('Blank stare')
+const office = Promise.all(jobs)
+const controlsOn = on => { for (const b of document.querySelectorAll('#move button, #talk')) b.disabled = !on }
+function progress(part) { note.textContent = `Waking the cat up… ${Math.min(99, Math.round(part * 100))}%` }
+async function pick(name) {
+  who = name
+  react = null
+  remember('cat', name)
+  press()
+  const c = cats[name]
+  if (!c.group) { controlsOn(false); progress(0) }
+  try { await Promise.all([office, loadCat(c)]) } catch (e) {
+    console.error(e)
+    if (who === name) note.textContent = 'A model did not load. Reload the page to try again.'
+    return
+  }
+  if (who !== name) return      // they changed their mind while it loaded
+  controlsOn(true)
+  note.textContent = HINT
+  play(move)
   window.cats = cats
   window.loaded = true
-}).catch(e => { note.textContent = 'A model did not load. Reload the page to try again.'; console.error(e) })
+}
+for (const b of document.querySelectorAll('#who button, #sound')) b.disabled = false
+pick(who)
 </script>
 </body>
 </html>
