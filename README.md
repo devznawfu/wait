@@ -7,4 +7,7 @@
 Uploaded sounds live in the `sounds` Docker volume and survive restarts and rebuilds.
 `docker compose down -v` deletes them.
 
+Add `?dev` to the address (http://localhost:8080/?dev) for buttons that jump to any state, with
+made-up check data.
+
 The uptime checker is not connected yet. See the build order in `CLAUDE.md`.

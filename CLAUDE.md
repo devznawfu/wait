@@ -150,7 +150,7 @@ In `web/public/` for now (move to `web/public/models/` with the React build), al
 - The look is flat cartoon with dark outlines. No realistic lighting, PBR or post-processing.
 - Light is done by tinting every material at once. Time of day follows how long the visitor has
   waited: afternoon at START, sunset after 20 min, night after 2 h, sunrise when ISMIS is UP.
-- The wall clock shows the visitor's real local time on the site (the viewer uses story times).
+- The wall clock shows the visitor's real local time on the site (`?dev` uses story times).
 - Shadows are each model's outline flattened onto the floor in a shader. Tint materials before
   adding shadows, or the shadow material gets replaced.
 - Lamp flicker: never more than 2 dips in any second, and no full-screen flashes. This is a
