@@ -1,7 +1,7 @@
 """Generate character.glb (him), character_girl.glb (her), monitor.glb and room.glb for wait.dcism.org.
 
-  pip install bpy scikit-image numpy
-  python make_character.py
+  pip install bpy scikit-image numpy pillow
+  python make_character.py [folder]      (default: web/public)
 
 Shapes are signed distance functions (soft blends, like clay), meshed with marching cubes,
 then given flat unlit colors and an inverted-hull outline. Z is up, it faces -Y, and the
@@ -9,16 +9,18 @@ units below are tenths of its height; SCALE converts to meters on export.
 """
 import json
 import struct
+import sys
 from pathlib import Path
 
 import bpy
 import bmesh  # only importable after bpy
 import numpy as np
+from PIL import Image
 from mathutils import Euler, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 from skimage.measure import marching_cubes
 
-HERE = Path(__file__).resolve().parent
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "web" / "public")
 SCALE = 0.13
 HEAD_SIZE = 1.12
 
@@ -44,6 +46,39 @@ GIRL = {
     "belt": "#ebe8dc", "eye": "#8fc7da",
 }
 palette = COLORS
+SLOTS = []
+
+# Other fur colors. Each one only changes a few colors of the cat it belongs to.
+LOOKS = {
+    "character": {
+        "brown": {},
+        "orange": {"tabby": "#e0954f", "tabby_dark": "#c0773a", "stripe": "#a85a2a", "eye": "#9ccf8a"},
+        "gray": {"tabby": "#8f979c", "tabby_dark": "#747c82", "stripe": "#555c63", "eye": "#e3c35a"},
+        "black": {"tabby": "#3f3a3c", "tabby_dark": "#2e292b", "stripe": "#231f21", "eye": "#e6cf57"},
+        "cream": {"tabby": "#e6c795", "tabby_dark": "#cfab76", "stripe": "#bd935c", "eye": "#86bcd8"},
+        "cocoa": {"tabby": "#6b4a3a", "tabby_dark": "#55392c", "stripe": "#3b2720", "eye": "#a7cf7c", "pink": "#c98078"},
+    },
+    "character_girl": {
+        "calico": {},
+        "tortie": {"tabby": "#b06a35", "tabby_dark": "#90532a", "patch": "#3a2c28", "patch_dark": "#281e1b",
+                   "fur": "#e9cfa6", "fur_dark": "#d0b288", "eye": "#d8c552"},
+        "silver": {"tabby": "#b9c0c6", "tabby_dark": "#9aa2a9", "patch": "#7b848c", "patch_dark": "#636c74", "eye": "#8ecf9c"},
+        "peach": {"tabby": "#f0b78a", "tabby_dark": "#d99b6d", "patch": "#e39a62", "patch_dark": "#c77f4b", "eye": "#8fc7da"},
+        "tuxedo": {"tabby": "#3d3538", "tabby_dark": "#2b2528", "patch": "#3d3538", "patch_dark": "#2b2528", "eye": "#b9d65f"},
+        "snow": {"tabby": "#fbf6ea", "tabby_dark": "#e2d8c4", "patch": "#e8dcc6", "patch_dark": "#d2c4aa", "eye": "#7fb4e0"},
+    },
+}
+
+# The cats are drawn many at a time on phones, so they get far fewer triangles than the furniture.
+detail = 1
+# ... except where it shows (more) or where nobody looks (less)
+SHARE = {"eye": 1.45, "head_outline": 1.45, "head": 1.1, "nose": 1.2, "arm_": 0.7, "sleeve": 0.7, "shoe_": 0.62, "sole": 0.5,
+         "cover": 0.8, "cuff": 0.75, "tail_ring": 0.6, "pot_ear": 0.45, "pot_rim": 0.55, "pot_soot": 0.7, "pot": 0.7,
+         "ladle": 0.6, "card": 0.5, "lid": 0.65, "belt": 0.4, "clip": 0.5, "scream": 0.9, "leg_": 0.6, "skirt": 0.9, "slacks": 0.9}
+
+def share(name):
+    """How much of its triangles a part of the cat keeps."""
+    return 1 if detail == 1 else detail * next((v for k, v in SHARE.items() if name.startswith(k)), 1)
 
 # ---------- signed distance functions ----------
 
@@ -84,8 +119,16 @@ def grow(f, amount):
 # ---------- meshing ----------
 
 materials = {}
+atlas_file = None
 
 def material(name):
+    if name == "skin" and name not in materials:
+        m = materials[name] = bpy.data.materials.new(name)
+        m.use_nodes = True
+        m.use_backface_culling = True
+        picture = m.node_tree.nodes.new("ShaderNodeTexImage")
+        picture.image = bpy.data.images.load(str(atlas_file))
+        m.node_tree.links.new(picture.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
     if name not in materials:
         h = palette[name].lstrip("#")
         srgb = np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)])
@@ -125,7 +168,7 @@ def solid(name, f, low, high, color, step=0.07, tris=1200, line=0.055):
     if sum_signed(v, faces) < 0:
         obj.data.flip_normals()
     for mod_type, settings in (("SMOOTH", {"iterations": 2, "factor": 0.5}),
-                               ("DECIMATE", {"ratio": min(1, tris / len(faces))})):
+                               ("DECIMATE", {"ratio": min(1, tris * share(name) / len(faces))})):
         mod = obj.modifiers.new(mod_type, mod_type)
         for key, value in settings.items():
             setattr(mod, key, value)
@@ -161,7 +204,7 @@ def strip(name, tree, path, width, color, lift=0.03, front=True, line=0.05):
     """A ribbon along an (x, z) path."""
     pts = np.array(path, float)
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
-    t = np.linspace(0, d[-1], max(3, int(d[-1] / 0.1)))
+    t = np.linspace(0, d[-1], max(3, int(d[-1] / (0.1 if detail == 1 or d[-1] < 1.1 and len(pts) > 2 else 0.24))))
     pts = np.stack([np.interp(t, d, pts[:, i]) for i in (0, 1)], 1)
     tangent = np.gradient(pts, axis=0)
     tangent /= np.linalg.norm(tangent, axis=1)[:, None]
@@ -171,24 +214,27 @@ def strip(name, tree, path, width, color, lift=0.03, front=True, line=0.05):
         layers.append((width + 2 * line, "line", lift * 0.5))
     for w, col, up in layers:
         verts, faces = [], []
+        across = 3 if detail == 1 or w > 0.15 else 2
         for p, s in zip(pts, side):
-            for k in np.linspace(-0.5, 0.5, 3):
+            for k in np.linspace(-0.5, 0.5, across):
                 loc, normal = hit(tree, *(p + s * k * w), front)
                 if loc is None:
                     verts.append(verts[-1] if verts else Vector((p[0], 0, p[1])))
                 else:
                     verts.append(loc + normal * up)
         for i in range(len(pts) - 1):
-            for j in range(2):
-                a = i * 3 + j
-                faces.append((a, a + 1, a + 4, a + 3))
+            for j in range(across - 1):
+                a = i * across + j
+                faces.append((a, a + 1, a + across + 1, a + across))
         orient(add_object(f"{name}_{col}", verts, faces, col), front)
 
 def patch(name, tree, outline, color, lift=0.03, front=True):
     """A filled star-convex shape from (x, z) points."""
     outline = np.array(outline, float)
     mid = outline.mean(0)
-    n, rings = len(outline), 4
+    if detail < 1 and len(outline) > 20:
+        outline = outline[::3 if name.startswith("button") else 2]
+    n, rings = len(outline), 4 if detail == 1 else 3 if name.startswith("pupil") else 2
     verts, faces = [], []
     for k in np.linspace(0.02, 1, rings):
         for p in mid + (outline - mid) * k:
@@ -238,57 +284,61 @@ def between(f, z0, z1):
 
 LIGHT = np.array((-0.34, -0.24, 0.3))
 
-def shade(obj, f, amount, colors, lift=0.022):
-    """Cartoon shadow: the part of obj left uncovered when f is slid toward the light.
-    Triangles are cut exactly along the edge, so the shadow line stays clean.
-    colors holds one shadow color per material of obj."""
-    colors = [colors] if isinstance(colors, str) else colors
+def paint(obj, f, colors):
+    """Give the part of obj where f > 0 other colors: {old: new}. Triangles are cut exactly along
+    the edge, so it stays clean, and nothing has to be drawn twice."""
     mesh = obj.data
     mesh.calc_loop_triangles()
-    co = np.array([v.co for v in mesh.vertices])
-    lifted = co + np.array([n.vector for n in mesh.vertex_normals]) * lift
-    value = f(co - LIGHT * amount)
-    for index, color in enumerate(colors):
-        verts, faces = [], []
-        for tri in mesh.loop_triangles:
-            if tri.material_index != index:
-                continue
+    names = [m.name for m in mesh.materials]
+    co = [np.array(v.co) for v in mesh.vertices]
+    value = f(np.array(co))
+    cuts, faces, used = {}, [], []
+    def cut(a, b):
+        key = (min(a, b), max(a, b))
+        if key not in cuts:
+            lo, hi = (a, b) if value[a] <= 0 else (b, a)
+            lo, hi = co[lo], co[hi]
+            for _ in range(12):
+                mid = (lo + hi) / 2
+                lo, hi = (lo, mid) if f(mid[None])[0] > 0 else (mid, hi)
+            cuts[key] = len(co)
+            co.append(hi)
+        return cuts[key]
+    for tri in mesh.loop_triangles:
+        color, corners = names[tri.material_index], list(tri.vertices)
+        if color not in colors:
+            faces.append(corners); used.append(color)
+            continue
+        for wanted, name in ((False, color), (True, colors[color])):
             ring = []
-            for a, b in zip(tri.vertices, (*tri.vertices[1:], tri.vertices[0])):
-                if value[a] > 0:
-                    ring.append(lifted[a])
+            for a, b in zip(corners, corners[1:] + corners[:1]):
+                if (value[a] > 0) == wanted:
+                    ring.append(a)
                 if (value[a] > 0) != (value[b] > 0):
-                    t = value[a] / (value[a] - value[b])
-                    ring.append(lifted[a] + (lifted[b] - lifted[a]) * t)
+                    ring.append(cut(a, b))
             if len(ring) >= 3:
-                faces.append(tuple(range(len(verts), len(verts) + len(ring))))
-                verts += ring
-        if faces:
-            add_object(f"{obj.name}_shade_{index}", verts, faces, color)
+                faces.append(ring); used.append(name)
+    new = bpy.data.meshes.new(obj.name)
+    new.from_pydata([tuple(map(float, v)) for v in co], [], faces)
+    kinds = sorted(set(used))
+    for kind in kinds:
+        new.materials.append(material(kind))
+    new.polygons.foreach_set("material_index", [kinds.index(u) for u in used])
+    new.update()
+    obj.data = new
 
-def check(obj, rows, columns, width):
-    """Cut a woven check into the mesh itself. rows and columns are lists of (point, normal)."""
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    for point, normal in rows + columns:
-        for side in (-0.5, 0.5):
-            at = Vector(point) + Vector(normal) * side * width
-            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=at, plane_no=normal)
-    def inside(c, lines):
-        return any(abs((c - Vector(p)).dot(Vector(n))) < width / 2 for p, n in lines)
-    for face in bm.faces:
-        c = face.calc_center_median()
-        face.material_index = inside(c, rows) + inside(c, columns)
-    bm.to_mesh(obj.data)
-    bm.free()
-    for name in ("check_line", "check_cross"):
-        obj.data.materials.append(material(name))
+def shade(obj, f, amount, colors):
+    """Cartoon shadow: the part of obj left uncovered when f is slid toward the light."""
+    paint(obj, lambda p: f(p - LIGHT * amount), colors)
 
-def turns(n, center=(0, 0, 0)):
-    """Upright planes through a vertical axis: stripes that run down a skirt."""
-    return [(center, (np.cos(a), np.sin(a), 0)) for a in (np.arange(n) + 0.5) * np.pi / n]
-
-CHECK_DARK = ["check_dark", "check_line_dark", "check_cross_dark"]
+def level_line(obj, low, high, color, old):
+    """A level line around obj. Painted in two cuts, so it may be thinner than a triangle."""
+    spare = {c: f"{c}_" for c in old}
+    for c in old:
+        palette[spare[c]] = palette[c]
+    paint(obj, lambda p: np.minimum(high - p[..., 2], 1), spare)
+    paint(obj, lambda p: np.minimum(low - p[..., 2], 1), {v: k for k, v in spare.items()})
+    paint(obj, lambda p: np.ones(len(p)), {v: color for v in spare.values()})
 
 def outline_only(name, f, width, low, high, step, tris):
     solid(name, grow(f, width), low, high, "line", step=step, tris=tris, line=0).data.flip_normals()
@@ -305,13 +355,13 @@ def build(girl=False):
     box = (-2.9, -2.8, 0.1), (2.9, 2.5, 6.4)
     shirt_f = above(body, (0, 0, 3.3 if girl else 2.4), (0, 0.03, 1))
     shirt = solid("shirt", shirt_f, *box, "shirt", tris=2400)
-    shade(shirt, body, 1.15, "shirt_dark")
+    shade(shirt, body, 1.15, {"shirt": "shirt_dark"})
     if not girl:
-        solid("hem_stitch", between(grow(body, 0.035), 2.56, 2.6), *box, "shirt_line", step=0.035, tris=900, line=0)
+        level_line(shirt, 2.55, 2.6, "shirt_line", ("shirt", "shirt_dark"))
         legs = [capsule((s * 1.02, 0, 2.3), (s * 1.08, -0.03, 0.4), 0.94, 0.88) for s in (-1, 1)]
         slacks = blend(0.3, grow(body, -0.12), *legs)
         slacks_obj = solid("slacks", between(slacks, 0.42, 3.1), *box, "slacks", tris=2200)
-        shade(slacks_obj, blend(0.3, *legs), 0.8, "slacks_dark")
+        shade(slacks_obj, blend(0.3, *legs), 0.8, {"slacks": "slacks_dark"})
         pants = surface(slacks_obj)
         for s in (-1, 1):
             for front in (True, False):
@@ -324,11 +374,10 @@ def build(girl=False):
             return (np.hypot(p[..., 0] / rx, (p[..., 1] + 0.1) / ry) - 1) * ry
         skirt = lambda p: np.where(p[..., 2] > 3.2, grow(body, 0.05)(p), blend(0.5, grow(body, 0.05), tube)(p))
         skirt_obj = solid("skirt", between(skirt, 1.25, 3.56), *box, "check", step=0.06, tris=1800)
-        check(skirt_obj, [((0, 0, z), (0, 0, 1)) for z in np.arange(1.46, 3.4, 0.37)], turns(15), 0.1)
-        shade(skirt_obj, skirt, 1.1, CHECK_DARK)
-        solid("belt", between(grow(body, 0.1), 3.4, 3.66), *box, "belt", step=0.05, tris=1300, line=0)
-        for z in (3.38, 3.64):
-            solid(f"belt_edge_{z}", between(grow(body, 0.115), z, z + 0.045), *box, "line", step=0.035, tris=900, line=0)
+        shade(skirt_obj, skirt, 1.1, {"check": "check_dark"})
+        belt = solid("belt", between(grow(body, 0.1), 3.36, 3.7), *box, "belt", step=0.05, tris=1300, line=0)
+        level_line(belt, 3.3, 3.42, "line", ("belt",))
+        level_line(belt, 3.64, 3.8, "line", ("belt",))
 
     for s, name in ((-1, "right"), (1, "left")):
         x = s * (0.95 if girl else 1.1)
@@ -338,7 +387,7 @@ def build(girl=False):
         if girl:    # flats: open on top, with bare furry legs
             leg = blend(0.3, capsule((x, 0, 1.9), (x, 0.02, 0.5), 0.62, 0.55), grow(shoe, -0.07))
             leg_obj = solid(f"leg_{name}", between(leg, 0.2, 1.7), (x - 1.1, -1.9, 0), (x + 1.1, 1.1, 2), "fur", tris=900)
-            shade(leg_obj, leg, 0.7, "fur_dark")
+            shade(leg_obj, leg, 0.7, {"fur": "fur_dark"})
             full = upper
             upper = lambda p, full=full: np.maximum(full(p), np.minimum(p[..., 2] - 0.4, p[..., 1] + 1.08))
         shoe_obj = solid(f"shoe_{name}", upper, *shoe_box, "shoe", step=0.05, tris=900)
@@ -362,23 +411,19 @@ def build(girl=False):
         end = shoulder + down * 0.72
         sleeve = capsule(shoulder + (-s * 0.1, 0, 0.05), elbow, 0.66, 0.74)
         sleeve_obj = solid(f"sleeve_{name}", above(sleeve, end, -down), *arm_box, "shirt", step=0.06, tris=1000)
-        shade(sleeve_obj, sleeve, 0.7, "shirt_dark")
+        shade(sleeve_obj, sleeve, 0.7, {"shirt": "shirt_dark"})
         cuff = above(above(grow(sleeve, 0.05), end - down * 0.01, -down), end - down * 0.15, down)
         cuff_obj = solid(f"cuff_{name}", cuff, *arm_box, "check" if girl else "shirt_light", step=0.045, tris=700, line=0.04)
         if girl:
-            axis = Vector(down).normalized()
-            across = axis.cross(Vector((0, 1, 0)))
-            spokes = [(end, across * np.cos(a) + Vector((0, 1, 0)) * np.sin(a)) for a in (np.arange(7) + 0.5) * np.pi / 7]
-            check(cuff_obj, [(Vector(end - down * 0.08), axis)], spokes, 0.08)
-            shade(cuff_obj, sleeve, 0.7, CHECK_DARK)
-        shade(paw_obj, arm, 0.6, "fur_dark")
+            shade(cuff_obj, sleeve, 0.7, {"check": "check_dark"})
+        shade(paw_obj, arm, 0.6, {"fur": "fur_dark"})
 
     # Tail curling up beside him
     tail = [np.array(p) for p in ((0, 1.4, 2.3), (1.0, 2.1, 1.9), (2.2, 2.2, 2.1), (3.1, 2.1, 2.9), (3.3, 2.0, 3.9), (2.95, 1.95, 4.7))]
     if girl:
         tail = [t * (-1, 1, 1) for t in tail]
     chain("tail", tail, [0.4, 0.4, 0.4, 0.38, 0.36, 0.33], "fur" if girl else "tabby", tris=1200, k=0.3)
-    chain("tail_tip", [tail[4] * 0.35 + tail[5] * 0.65, tail[5]], [0.38, 0.365], "patch" if girl else "stripe", tris=400, line=0)
+    chain("tail_tip", [tail[4] * 0.35 + tail[5] * 0.65, tail[5]], [0.38, 0.365] if detail == 1 else [0.42, 0.4], "patch" if girl else "stripe", tris=400, line=0)
     for i, t in ((2, 0.5), (3, 0.6)) if girl else ((2, 0.55), (3, 0.15), (3, 0.75)):
         p = tail[i] * (1 - t) + tail[i + 1] * t
         d = (tail[i + 1] - tail[i]) / np.linalg.norm(tail[i + 1] - tail[i])
@@ -471,30 +516,22 @@ def build(girl=False):
     def cap(p):
         x, y, z = np.abs(p[..., 0]), p[..., 1], p[..., 2]
         edge = 7.3 - 0.28 * np.clip(x - 0.9, 0, 2) - 0.9 * np.clip(y + 0.3, 0, 1)
-        return np.maximum(np.maximum(shape(p) - 0.04, (edge - z) * 0.9), -blaze(p))
+        return np.minimum((z - edge) * 0.9, blaze(p))
+    paint(head, cap, {"fur": "tabby"})
     if girl:    # calico: orange on one side, black on the other, split by a wandering line
-        def half(side):
-            def f(p):
-                line = p[..., 0] + 0.22 * np.sin(2.6 * p[..., 2] + 1) + 0.3 * np.sin(1.9 * p[..., 1])
-                return np.maximum(cap(p), 0.9 * line * side)
-            return f
-        caps = [(solid("cap_orange", half(1), *hbox, "tabby", step=0.045, tris=2800, line=0), "tabby_dark"),
-                (solid("cap_black", half(-1), *hbox, "patch", step=0.045, tris=2800, line=0), "patch_dark")]
-    else:
-        caps = [(solid("cap", cap, *hbox, "tabby", step=0.045, tris=5200, line=0), "tabby_dark")]
-    fur = surface(*(c for c, _ in caps), head)
+        paint(head, lambda p: p[..., 0] + 0.22 * np.sin(2.6 * p[..., 2] + 1) + 0.3 * np.sin(1.9 * p[..., 1]), {"tabby": "patch"})
+    fur = surface(head)
     muzzle_room = ellipsoid((-0.2, -1.75, 6.95), (1.0, 0.7, 0.72))   # keep the mouth area light
-    shade(head, lambda p: np.minimum(shape(p), muzzle_room(p)), 0.95, "fur_dark")     # the cap hides the part under it
-    for cap_obj, dark in caps:
-        shade(cap_obj, lambda p: np.minimum(skull(p), ears(p)), 0.95, dark)
+    shade(head, lambda p: np.minimum(shape(p), muzzle_room(p)), 0.95, {"fur": "fur_dark"})
+    shade(head, lambda p: np.minimum(skull(p), ears(p)), 0.95, {"tabby": "tabby_dark", "patch": "patch_dark"})
     for s in (-1, 1):
-        patch(f"ear_in_{s}", fur, line_up([(s * 0.98, 8.5), (s * 1.57, 9.12), (s * 1.6, 8.32)]), "pink", 0.03)
+        patch(f"ear_in_{s}", fur, line_up([(s * 0.98, 8.5), (s * 1.57, 9.12), (s * 1.6, 8.32)]), "pink", 0.03 if detail == 1 else 0.055)
         if girl:
             continue
         strip(f"forehead_{s}", fur, [(s * 0.42, 8.12), (s * 0.36, 8.52)], 0.12, "stripe", 0.03, line=0)
         strip(f"cheek_{s}", fur, [(s * 1.5, 7.28), (s * 1.82, 7.42)], 0.1, "stripe", 0.03, line=0)
     if not girl:
-        strip("forehead_0", fur, [(0, 8.3), (0, 8.6)], 0.12, "stripe", 0.03, line=0)
+        strip("forehead_0", fur, [(0, 8.3), (0, 8.6)], 0.12, "stripe", 0.03 if detail == 1 else 0.07, line=0)
         for i, z in enumerate((8.3, 7.85, 7.4)):
             strip(f"back_{i}", fur, [(-0.75 + 0.1 * i, z - 0.06), (0, z + 0.06), (0.75 - 0.1 * i, z - 0.06)], 0.15,
                   "stripe", 0.03, front=False, line=0)
@@ -505,14 +542,14 @@ def build(girl=False):
     for s, name in ((-1, "right"), (1, "left")):
         c, r, lid = np.array((s * 0.86, -1.62, 7.27)), np.array((0.53, 0.25, 0.57)), 7.66
         ball = surface(solid(f"eye_{name}", ellipsoid(c, r), c - 0.8, c + 0.8, "eye", step=0.04, tris=900, line=0.05))
-        patch(f"pupil_{name}", ball, oval(c[0] - s * 0.05, 7.2, 0.27, 0.36), "pupil", 0.02)
-        patch(f"glint_{name}", ball, oval(c[0] - s * 0.05 - 0.1, 7.36, 0.07, 0.08), "card", 0.035)
+        patch(f"pupil_{name}", ball, oval(c[0] - s * 0.05, 7.2, 0.27, 0.36), "pupil", 0.035)
+        patch(f"glint_{name}", ball, oval(c[0] - s * 0.05 - 0.1, 7.36, 0.07, 0.08), "card", 0.05)
         solid(f"lid_{name}", above(ellipsoid(c, r + 0.05), (c[0], 0, lid), (0, 0, 1)),
               c - 0.85, c + 0.85, "patch" if girl and s > 0 else "tabby", step=0.035, tris=700, line=0.045)
-        cover = solid(f"cover_{name}", ellipsoid(c, r + 0.065), c - 0.85, c + 0.85,
+        cover = solid(f"cover_{name}", ellipsoid(c, r + (0.065 if detail == 1 else 0.12)), c - 0.85, c + 0.85,
                       "patch" if girl and s > 0 else "tabby", step=0.045, tris=500, line=0.045)
         strip(f"cover_crease_{name}", surface(cover), arc(c[0], 7.3, 0.42, 0.24, 195, 345), 0.085,
-              "line" if s < 0 or not girl else "fur_dark", 0.03, line=0)
+              "line" if s < 0 or not girl else "fur_dark", 0.08, line=0)      # high enough to clear the flat facets
         strip(f"lid_edge_{name}", ball, [(c[0] + e, lid - 0.02) for e in np.linspace(-0.4, 0.4, 9)],
               0.055, "line", 0.06, line=0)
         if girl:
@@ -545,6 +582,67 @@ def build(girl=False):
             v.co = (v.co - pivot) * HEAD_SIZE + pivot
     build_props()
     return tail
+
+# ---------- colors ----------
+# All colors of a cat sit in one small picture: a row of flat squares, and the woven check of her
+# uniform below it, once in light and once in shadow. Another fur color is just another picture.
+
+CELL, ATLAS = 16, (1024, 256)
+PLAID = {"check": (24, ("check", "check_line", "check_cross")),
+         "check_dark": (140, ("check_dark", "check_line_dark", "check_cross_dark"))}
+PLAID_HIGH = 108                    # pixels, for SKIRT_TALL units
+SKIRT_LOW, SKIRT_TALL = 1.2, 2.4
+
+def rgb(name, colors):
+    h = colors[name].lstrip("#")
+    return [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+
+def draw_atlas(file, colors):
+    wide, high = ATLAS
+    picture = np.zeros((high, wide, 3), np.uint8)
+    for i, name in enumerate(SLOTS):
+        picture[:CELL, i * CELL:(i + 1) * CELL] = rgb(name, colors)
+    if "check" in colors:
+        for top, names in PLAID.values():
+            plain, line, cross = (np.array(rgb(n, colors), float) for n in names)
+            soft = lambda d, half: np.clip(half - d + 0.5, 0, 1)        # one pixel of smoothing
+            x, y = np.arange(wide) + 0.5, np.arange(PLAID_HIGH) + 0.5
+            gap = wide / 30
+            column = soft(np.abs((x % gap) - gap / 2), 3.6)[None, :, None]
+            gap = PLAID_HIGH * 0.37 / SKIRT_TALL
+            row = soft(np.abs((y % gap) - gap / 2), 2.3)[:, None, None]
+            one = plain + (line - plain) * (column + row - column * row)
+            one = one + (cross - one) * column * row
+            picture[top:top + PLAID_HIGH, :] = one
+    Image.fromarray(picture).save(file, optimize=True)
+
+def color_in(obj):
+    """Point every face at its color in the picture, and use one material for everything."""
+    mesh = obj.data
+    layer = mesh.uv_layers.new(name="colors")
+    names = [m.name for m in mesh.materials]
+    wide, high = ATLAS
+    for face in mesh.polygons:
+        name = names[face.material_index]
+        for loop in face.loop_indices:
+            if name in PLAID:
+                p, c = mesh.vertices[mesh.loops[loop].vertex_index].co, face.center
+                middle = np.arctan2(c.x, -c.y)
+                turn = np.arctan2(p.x, -p.y)
+                turn += 2 * np.pi * round((middle - turn) / (2 * np.pi))
+                u = 0.5 + turn / (2 * np.pi)
+                v = PLAID[name][0] + np.clip((p.z - SKIRT_LOW) / SKIRT_TALL, 0.02, 0.98) * PLAID_HIGH
+                if obj.name.startswith("cuff"):     # the same cloth, cut small
+                    u, v = 0.5 + (p.y + 0.5 * p.x) * 0.075, PLAID[name][0] + 8 + (p.z - 3.6) % 1.6 * 45
+                layer.data[loop].uv = (u, 1 - v / high)
+            elif name != "line":
+                layer.data[loop].uv = ((SLOTS.index(name) + 0.5) * CELL / wide, 1 - CELL / 2 / high)
+    lines = [n == "line" for n in names]
+    kinds = [lines[f.material_index] for f in mesh.polygons]
+    mesh.materials.clear()
+    mesh.materials.append(material("skin"))
+    mesh.materials.append(material("line"))
+    mesh.polygons.foreach_set("material_index", [int(k) for k in kinds])
 
 # ---------- skeleton ----------
 
@@ -625,6 +723,8 @@ def weights(obj, p, tail):
 def rig(tail):
     bones = skeleton(tail)
     objs = [o for o in bpy.context.collection.objects if o.type == "MESH"]
+    for obj in objs:
+        color_in(obj)
     for obj in objs:
         p = np.array([v.co for v in obj.data.vertices])
         if obj.name.startswith("cover"):    # parked as a dot behind the eyelid until a blink
@@ -883,7 +983,120 @@ def celebrate(t):
         add(f"leg_{side}", tilt=s * 12 * air, move=(0, 0.25 * crouch, 0))
     return pose
 
+def walk(t):
+    """0.8 s loop: two steps of a waddle. It stays in place; the page moves it forward."""
+    step = np.sin(TAU * t / 0.8)
+    up = abs(np.cos(TAU * t / 0.8))
+    lift = {"right": max(0, np.cos(TAU * t / 0.8)), "left": max(0, -np.cos(TAU * t / 0.8))}
+    return {
+        "root": {"tilt": 5 * np.cos(TAU * t / 0.8), "move": (0, 0.14 * up, 0)},
+        "hips": {"turn": 7 * step},
+        "belly": {"scale": (1 + 0.03 * up, 1 - 0.02 * up, 1 + 0.03 * up)},
+        "chest": {"turn": -6 * step, "nod": 2},
+        "head": {"tilt": -4 * np.cos(TAU * t / 0.8 - 0.4), "nod": -2 + 2 * up},
+        "leg_right": {"nod": 24 * step, "move": (0, 0.28 * lift["right"], 0)},
+        "leg_left": {"nod": -24 * step, "move": (0, 0.28 * lift["left"], 0)},
+        "arm_right": {"nod": -20 * step}, "arm_left": {"nod": 20 * step},
+        "ear_right": {"tilt": -4 * up}, "ear_left": {"tilt": 4 * up},
+        **lids(0.02), **tail_sway(t, 0.8, 7),
+    }
+
+# Sitting: the stiff legs swing up in front. The page lifts or lowers the whole cat so that its
+# bottom (SEAT units above the floor in this pose) rests on the chair, sofa or floor.
+SEAT = 1.25
+
+def seated(t, down=1.0, breath=1.0):
+    air = np.sin(TAU * t / 4) * breath
+    return {
+        "leg_right": {"nod": -84 * down, "tilt": -7 * down, "move": (0, -0.1 * down, 0.55 * down)},
+        "leg_left": {"nod": -84 * down, "tilt": 7 * down, "move": (0, -0.1 * down, 0.55 * down)},
+        "belly": {"scale": (1 + 0.022 * air + 0.04 * down, 1 - 0.02 * down, 1 + 0.035 * air + 0.03 * down)},
+        "chest": {"move": (0, 0.035 * air - 0.06 * down, 0)},
+        **tail_sway(t, 4, 4),
+    }
+
+def sit_down(t):
+    """0.8 s, once: standing to sitting. Played backwards to get up."""
+    down = ease(t, 0.15, 0.6)
+    flop = np.exp(-9 * max(0, t - 0.55)) * np.sin(22 * max(0, t - 0.55)) * (1 - ease(t, 0.7, 0.8))
+    pose = seated(0, down)
+    pose["root"] = {"move": (0, 0.35 * bump(t, 0.05, 0.5), 0)}
+    pose["head"] = {"nod": 9 * bump(t, 0.0, 0.5) + 5 * flop}
+    pose["arm_right"], pose["arm_left"] = {"tilt": 22 * bump(t, 0.1, 0.6)}, {"tilt": -22 * bump(t, 0.1, 0.6)}
+    return {**pose, **lids(0.02 + 0.5 * bump(t, 0.3, 0.4))}
+
+def sit(t):
+    """4 s loop: sitting, kicking its feet a little."""
+    pose = seated(t)
+    kick = np.sin(TAU * t / 2)
+    pose["leg_right"]["nod"] += 5 * max(0, kick)
+    pose["leg_left"]["nod"] += 5 * max(0, -kick)
+    pose["head"] = {"nod": 1.2 * np.sin(TAU * t / 4 - 0.6), "tilt": 4 * np.sin(TAU * t / 4)}
+    return {**pose, **lids(blink(t, 2.2, 0.1, 0.06, 0.16))}
+
+def toward(side, upper, fore, amount=1.0):
+    """Aim an arm like celebrate_loop does, blended from hanging down."""
+    s = -1 if side == "right" else 1
+    aims = [ARM[s][k + 1].normalized().lerp(Vector((v[0] * s, v[1], v[2])).normalized(), amount) for k, v in enumerate((upper, fore))]
+    u, f, _, _ = reach(s, *aims)
+    return {f"arm_{side}": {"aim": u}, f"fore_{side}": {"aim": f}}
+
+def sit_type(t):
+    """2 s loop: hammering a keyboard it cannot see over its own belly."""
+    pose = seated(t * 2, breath=0.5)
+    for side, shift in (("right", 0), ("left", 0.5)):
+        tap = abs(np.sin(TAU * (t * 2.5 + shift / 2))) * (0.6 + 0.4 * np.sin(TAU * (t / 2 + shift)))
+        pose.update(toward(side, (0.55, -0.75, -0.45), (-0.2, -0.95, -0.15 + 0.3 * tap)))
+    pose["head"] = {"nod": 9 + 1.5 * np.sin(TAU * t), "turn": 5 * np.sin(TAU * t / 2)}
+    return {**pose, **lids(0.02 + 0.3 * bump(t, 0.9, 0.3))}
+
+def sit_think(t):
+    """6 s loop: one paw on its chin, staring at the board. No thoughts."""
+    pose = seated(t * 2 / 3)
+    hum = np.sin(TAU * t / 6)
+    pose.update(toward("right", (0.45, -0.8, -0.3), (-0.35, -0.5, 0.95)))
+    pose.update(toward("left", (0.5, -0.7, -0.55), (-0.75, -0.65, 0.0)))
+    pose["head"] = {"nod": 11 + 2 * hum, "tilt": -7 + 3 * hum, "turn": 4 * hum}
+    pose["ear_left"] = {"tilt": 10 * (bump(t, 4.0, 0.2) + bump(t, 4.3, 0.2))}
+    return {**pose, **lids(0.3 + 0.7 * blink(t, 2.6), 0.02 + 0.98 * blink(t, 2.7))}
+
+def nap(t):
+    """5 s loop: asleep sitting up, a small boat in the sea."""
+    swell = np.sin(TAU * t / 5)
+    pose = seated(t * 0.8, breath=0)
+    pose["belly"] = {"scale": (1.05 + 0.05 * swell, 0.98, 1.05 + 0.06 * swell)}
+    pose["hips"] = {"tilt": 3 + 1.5 * swell}
+    pose["chest"] = {"nod": 10 + 2 * swell, "move": (0, -0.06 + 0.05 * swell, 0)}
+    pose["head"] = {"nod": 20 + 4 * swell, "tilt": 13 + 2 * swell}
+    pose["ear_right"], pose["ear_left"] = {"tilt": -14}, {"tilt": 14 + 10 * bump(t, 3.0, 0.25)}
+    return {**pose, **lids(1)}
+
+def wave(t):
+    """1.8 s, once: one paw up, hello, back down."""
+    up = ease(t, 0.05, 0.35) * (1 - ease(t, 1.4, 1.75))
+    swing = np.sin(TAU * 2.6 * (t - 0.3)) * ease(t, 0.25, 0.4) * (1 - ease(t, 1.25, 1.45))
+    return {
+        **toward("left", (0.9, -0.25, 0.25), (0.25 + 0.45 * swing, -0.2, 1.0), up),
+        "hips": {"tilt": -3 * up}, "chest": {"tilt": -3 * up},
+        "head": {"tilt": 9 * up + 2 * swing, "nod": -3 * up},
+        "ear_right": {"tilt": -5 * swing}, "ear_left": {"tilt": 5 * swing},
+        **lids(0.02), **tail_sway(t, 0.9, 7 * up),
+    }
+
+def shrug(t):
+    """1.5 s, once: no idea. Nobody knows."""
+    up = ease(t, 0.1, 0.4) * (1 - ease(t, 1.0, 1.4))
+    pose = {**toward("right", (0.95, -0.3, -0.35), (0.7, -0.55, 0.55), up), **toward("left", (0.95, -0.3, -0.35), (0.7, -0.55, 0.55), up)}
+    return {
+        **pose, "chest": {"move": (0, 0.12 * up, 0)},
+        "head": {"tilt": 12 * up, "move": (0, -0.1 * up, 0)},
+        "ear_right": {"tilt": -12 * up}, "ear_left": {"tilt": 12 * up},
+        **lids(0.02 + 0.45 * up), **tail_sway(t, 1.5, 3),
+    }
+
 CLIPS = {
+    "walk": (walk, 0.8), "sit_down": (sit_down, 0.8), "sit": (sit, 4.0), "sit_type": (sit_type, 2.0),
+    "sit_think": (sit_think, 6.0), "nap": (nap, 5.0), "wave": (wave, 1.8), "shrug": (shrug, 1.5),
     "idle_stare": (idle_stare, 6.0), "turn_to_monitor": (turn_to_monitor, 2.8), "wait": (wait, 4.0),
     "wait_tired": (wait_tired, 5.0), "wait_unhinged": (wait_unhinged, 6.0), "check_failed": (check_failed, 3.2),
     "celebrate": (celebrate, 1.5), "celebrate_loop": (celebrate_loop, 1.5),
@@ -1178,7 +1391,7 @@ def build_room():
 
 def export(out):
     bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB", export_normals=False,
-                              export_texcoords=out.stem in ("monitor", "room"), export_animations=True,
+                              export_texcoords=True, export_animations=True,
                               export_animation_mode="NLA_TRACKS", export_force_sampling=True,
                               export_optimize_animation_size=True, export_skins=True)
     # Mark every material unlit, so colors stay flat in any viewer.
@@ -1200,12 +1413,27 @@ def make(name, colors, work):
     materials.clear()
     palette = colors
     work()
-    export(HERE / name)
+    export(OUT / name)
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
-    print(f"{name}: {tris} triangles, {(HERE / name).stat().st_size / 1e6:.2f} MB")
+    print(f"{name}: {tris} triangles, {(OUT / name).stat().st_size / 1e6:.2f} MB")
+
+def make_cat(stem, colors, girl=False):
+    """The cat, and one small picture for each of its fur colors."""
+    global detail, atlas_file, SLOTS
+    SLOTS = [n for n in colors if n != "line"]
+    for look, changes in LOOKS[stem].items():
+        draw_atlas(OUT / f"{stem}_{look}.png", {**colors, **changes})
+    atlas_file = OUT / f"{stem}_{next(iter(LOOKS[stem]))}.png"       # the first look is the default
+    detail = 0.18
+    make(f"{stem}.glb", colors, lambda: animate(rig(build(girl=girl))))
+    detail = 1
+
+CAT_COLORS = {k: v for k, v in COLORS.items() if k not in (
+    "wood_dark", "case", "case_dark", "led", "note", "screen", "wall", "wall_low", "wall_line", "tile_a", "tile_b",
+    "white", "sky", "sky_note", "leaf", "red", "cork", "steel", "steel_light", "steel_dark", "tube")}
 
 if __name__ == "__main__":
-    make("character.glb", COLORS, lambda: animate(rig(build())))
-    make("character_girl.glb", {**COLORS, **GIRL}, lambda: animate(rig(build(girl=True))))
+    make_cat("character", CAT_COLORS)
+    make_cat("character_girl", {**CAT_COLORS, **GIRL}, girl=True)
     make("monitor.glb", COLORS, build_monitor)
     make("room.glb", COLORS, build_room)
