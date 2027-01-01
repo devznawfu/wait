@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <title>Waiting for ISMIS: a cat does it for you</title>
 <meta name="description" content="A cat in school uniform waits for ISMIS so you don't have to. Unofficial student project.">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Waiting for ISMIS">
+<meta property="og:description" content="A cat in school uniform waits for ISMIS so you don't have to. Unofficial student project.">
+<meta property="og:url" content="https://wait.dcism.org/">
+<meta property="og:image" content="https://wait.dcism.org/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chango&family=Nunito:wght@600;800&family=Spline+Sans+Mono:wght@500;700&display=swap">
 <style>
@@ -379,6 +386,7 @@ function liveRoom(t, dt) {
   light.tint = light.tint.map((v, i) => mix(v, to.tint[i], k))
   light.lamp = mix(light.lamp, to.lamp, k)
   light.bad = mix(light.bad, to.bad, k)
+  if (!dev) { const now = new Date(); light.minutes = light.goal = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 }
   light.minutes = mix(light.minutes, light.goal, calm ? 1 : 1 - Math.exp(-dt * 2.2))
   light.level = mix(light.level, flicker(t), calm ? 1 : 1 - Math.exp(-dt * 45))
   const on = 1 - light.lamp + light.lamp * light.level, dark = light.lamp * 1.25
