@@ -14,7 +14,8 @@ admin (Flask)    --writes--> sounds volume: sounds.json + uploaded audio; nginx 
 ```
 
 - `web/`: Vite, React, TypeScript, Tailwind, React Three Fiber
-- `checker/`: Python, adapted from `ismis_monitor.py`, plus Playwright for the screenshot
+- `checker/`: Python. `ismis_monitor.py` does one check (and still works alone on a desktop),
+  `checker.py` decides the status and writes the files, `screenshot.py` runs Playwright in its own process
 - `admin/`: password-protected page to replace the cat's sounds. Built and tested.
 - `compose.yaml`: all containers, `restart: unless-stopped`
 
@@ -68,7 +69,15 @@ API, database, WebSocket or SSE. Keep it that way unless I ask.
 latest 50 outages. If this shape changes, update the checker, TypeScript type and mock data
 together.
 
+- `stage` is set only when the newest check says ISMIS itself failed. The page relies on this.
+- An `OFFLINE` spell under 10 minutes does not split an outage. After a longer silence the outage ends
+  at its last DOWN, because nobody knows what happened in between.
+- `screenshotAt` is the file time of `screen.jpg`.
+
 ## Frontend
+
+- `web/public/status.mjs`: the state rules as pure functions, unit tested. `live.mjs`: downloads and
+  text, no 3D, so the status still shows without WebGL. `index.html`: the scene.
 
 | State | When | Clip | CRT screen |
 |---|---|---|---|
@@ -188,4 +197,9 @@ In `web/public/` for now (move to `web/public/models/` with the React build), al
 - Run everything: `docker compose up -d --build`, then http://localhost:8080 and /admin/
 - Logs: `docker compose logs -f admin`
 
-Add the React, checker and test commands here as they are created.
+- Checker tests: `python -m unittest discover -s checker`
+- Page logic tests: `node --test web/tests/*.mjs`
+- Try the whole stack against a fake ISMIS: set `ISMIS_URL` and `PORT`, and use another project name
+  (`docker compose -p waittest up -d`) so the real audit stays clean.
+
+Add the React commands here as they are created.
