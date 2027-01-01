@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Waiting cats: talk to them</title>
-<meta name="claude:search" content="A 3D character viewer for a joke uptime monitor. A chubby cartoon cat in school uniform waits beside an old computer in a tired school office, from afternoon until night, under a flickering light. Press buttons to make it stare, turn to the monitor, wait, doze off, lose its mind, sigh, or scream and bang a pot when the site is up. Hovering or tapping the computer pops up a terminal with uptime check logs, from samples or the viewer's own CSV file. Poke the cat to annoy it, or talk and it repeats your voice. Pick either of two cats, drag to spin and scroll to zoom.">
+<title>Waiting for ISMIS: a cat does it for you</title>
+<meta name="description" content="A cat in school uniform waits for ISMIS so you don't have to. Unofficial student project.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chango&family=Nunito:wght@600;800&family=Spline+Sans+Mono:wght@500;700&display=swap">
 <style>
@@ -47,6 +47,7 @@ button{min-height:44px;padding:0 14px;border:3px solid #1a100d;border-radius:12p
 #go:not(:disabled):hover{background:#b8472c}#go:not(:disabled):active{transform:translateY(5px);box-shadow:0 2px 0 #1a100d}
 #go:disabled{opacity:1;background:#d9c9a3;color:#5b4a36;font-size:24px;cursor:default}
 #volume{width:96px;height:44px;margin:0;accent-color:#2f8350;cursor:pointer}#note:focus{outline:none}
+#private,#about{flex:1 0 100%;max-width:none;margin:0;text-align:center;font-size:14px;text-wrap:balance}#about a{color:inherit;font-weight:800;text-underline-offset:3px}.no3d #about{flex:0 1 auto}
 button:disabled{opacity:.5}button:hover{background:#fff}button[aria-pressed=true]{background:#2f8350;color:#fff}
 [hidden]{display:none!important}
 body.no3d{background:#eddcae url(preview.jpg) 36% 50%/cover}.no3d #note,.no3d #about{width:fit-content;padding:6px 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df}.no3d #stage,.no3d #peek,.no3d #term,.no3d nav div,.no3d #go{display:none!important}
@@ -56,7 +57,7 @@ button:focus-visible{outline:3px solid #2f5590;outline-offset:3px}
 </head>
 <body>
 <div id="stage"></div>
-<header><h1>Still waiting</h1><p id="note" role="status" tabindex="-1">Opening the office…</p></header>
+<header><h1>Waiting for ISMIS</h1><p id="note" role="status" tabindex="-1">Opening the office…</p></header>
 <button id="peek" aria-expanded="false" aria-controls="term">Show the check log</button>
 <section id="term" aria-label="ISMIS check log" inert>
 <header><i></i><i></i><i></i><span id="bar"></span><button id="tab"></button></header>
@@ -70,6 +71,8 @@ button:focus-visible{outline:3px solid #2f5590;outline-offset:3px}
 <div id="who" role="group" aria-label="Which cat"></div>
 <button id="go" disabled>Pick a cat</button>
 <div id="ears" role="group" aria-label="Voice and sound"><button id="talk" aria-pressed="false" hidden>Talk to the cat</button><button id="sound" aria-pressed="true">Sound on</button><input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume"></div>
+<p id="private" hidden>Your voice never leaves this browser.</p>
+<p id="about">Unofficial student project, not run by USC. This is a demo: nothing checks ISMIS yet, so this is not its real status. <a href="https://ismis.usc.edu.ph/" target="_blank" rel="noopener">Open ISMIS</a></p>
 </nav>
 <script>
 function noScene(why) {
@@ -608,6 +611,7 @@ function layout() {
   document.getElementById('who').hidden = started && !dev
   go.hidden = started
   document.getElementById('ears').hidden = !started
+  document.getElementById('private').hidden = !started || document.getElementById('talk').hidden
 }
 // The longer the wait, the worse it gets
 const MINUTE = 60000
@@ -751,7 +755,7 @@ addEventListener('pointermove', e => {
 
 // ---- Talking: it listens, waits for you to finish, then says it back in a cat voice ----
 // The recording only ever lives in this page's memory and is dropped after playback.
-const HINT = 'Point at the computer, poke the cat, or talk to it.'
+const HINT = 'Poke the cat. Check the computer. Question your life choices.'
 const talk = { on: false, state: 'off', chunks: [], size: 0, lead: [], calm: 0, floor: .004, level: 0 }
 const talkButton = document.getElementById('talk'), hint = note
 const tell = t => { hint.textContent = t }
@@ -827,7 +831,9 @@ async function findMic() {
   let found = false
   try { found = !!navigator.mediaDevices.getUserMedia && (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'audioinput') } catch {}
   talkButton.hidden = !found
+  showPrivacy()
 }
+const showPrivacy = () => { document.getElementById('private').hidden = talkButton.hidden || !started }
 findMic()
 navigator.mediaDevices?.addEventListener?.('devicechange', findMic)
 talkButton.onclick = () => talk.on ? stopTalking() : startTalking()
