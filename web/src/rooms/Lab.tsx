@@ -1,7 +1,14 @@
-import { useLoader } from '@react-three/fiber'
-import { useEffect } from 'react'
+import { useFrame, useLoader } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { drawComputer, drawTv } from '../station/screens'
+import { screenBox } from '../station/popup'
+import { live } from '../status/live'
+import { moodOf } from '../status/status'
+import { calm } from '../store'
+import { gradient } from '../three/effects'
+import { light, tinted, updateLight } from '../three/light'
 import { castShadow } from '../three/shadow'
 import { usePicture, type Draw } from '../three/picture'
 import lab from './lab.json'
@@ -48,32 +55,94 @@ const doorSign: Draw = (g, w, h) => {
   g.font = '44px Chango, sans-serif'; g.fillText('LOUNGE', w / 2, 52)
   g.font = '800 27px Nunito, sans-serif'; g.fillText('opening soon', w / 2, 88)
 }
-/** Only scenery for now. It must not look like a real status. */
-const unplugged: Draw = (g, w, h) => {
-  g.fillStyle = '#16241f'; g.fillRect(0, 0, w, h)
-  g.fillStyle = '#9fd8b4'; g.textAlign = 'center'
-  g.font = '50px Chango, sans-serif'; g.fillText('NOT YET', w / 2, 170)
-  g.font = '800 30px Nunito, sans-serif'; g.fillText('still plugging me in', w / 2, 225)
-  g.fillStyle = '#2b4339'; for (let y = 0; y < h; y += 8) g.fillRect(0, y, w, 1)
-}
+const gltf = (file: string) => useLoader(GLTFLoader, file).scene
+/** Screens glow by themselves, so the light of the room leaves them alone */
+const GLOWS = new Set(['tube', 'sky_note', 'glass', 'code_a', 'code_b', 'code_c', 'led', 'screen'])
+const beam = gradient((g, w, h) => {
+  for (let y = 0; y < h; y++) {
+    const half = w * (0.27 + 0.2 * y / h), x = g.createLinearGradient(w / 2 - half, 0, w / 2 + half, 0), a = 0.55 * (1 - y / h) ** 1.3
+    x.addColorStop(0, 'rgba(255,248,220,0)'); x.addColorStop(0.2, `rgba(255,248,220,${a})`); x.addColorStop(0.8, `rgba(255,248,220,${a})`); x.addColorStop(1, 'rgba(255,248,220,0)')
+    g.fillStyle = x; g.fillRect(0, y, w, 1)
+  }
+})
+const soft = gradient((g, w) => {
+  const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2)
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.4, 'rgba(255,255,255,.42)'); r.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = r; g.fillRect(0, 0, w, w)
+})
+const GLOW = { asleep: '#7f93b8', buffering: '#8fe6b4', error: '#ff8c74', up: '#6dff9a' }
+const corner = new THREE.Vector3(), bounds = new THREE.Box3()
 
 export function Lab() {
-  const room = useLoader(GLTFLoader, '/lab.glb').scene, old = useLoader(GLTFLoader, '/monitor.glb').scene
+  const room = gltf('/lab.glb'), old = gltf('/monitor.glb')
+  const computer = usePicture(nothing, 512, 384), tv = usePicture(drawTv, 640, 360)
   const pictures = {
-    board_0: usePicture(flowchart, 860, 480), board_1: usePicture(scribbles, 860, 480),
-    door_sign: usePicture(doorSign, 400, 110), screen: usePicture(unplugged, 512, 384),
+    board_0: usePicture(flowchart, 860, 480), board_1: usePicture(scribbles, 860, 480), door_sign: usePicture(doorSign, 400, 110), screen: computer, tv,
   }
-  useEffect(() => {
-    for (const [name, material] of Object.entries(pictures)) {
-      const mesh = (room.getObjectByName(name) ?? old.getObjectByName(name)) as THREE.Mesh
-      mesh.material = material
+  const parts = useMemo(() => {
+    const named: Record<string, THREE.MeshBasicMaterial> = {}, all = new Set<THREE.MeshBasicMaterial>()
+    for (const root of [room, old]) {
+      if (!root.userData.shaded) { castShadow(root); root.userData.shaded = true }
+      root.traverse(o => {
+        const m = o instanceof THREE.Mesh && o.material as THREE.MeshBasicMaterial
+        if (!m || !m.name) return
+        named[m.name] ??= m
+        if (!GLOWS.has(m.name)) all.add(m)
+      })
     }
-  }, [room, old, ...Object.values(pictures)])
-  useEffect(() => {
-    for (const root of [room, old]) if (!root.userData.shaded) { castShadow(root); root.userData.shaded = true }
+    return { named, all: [...all], screen: old.getObjectByName('screen')!, hour: room.getObjectByName('hand_hour')!, minute: room.getObjectByName('hand_minute')! }
   }, [room, old])
+  useEffect(() => {
+    for (const [name, material] of Object.entries(pictures)) ((room.getObjectByName(name) ?? old.getObjectByName(name)) as THREE.Mesh).material = material
+    const out = [...parts.all, pictures.board_0, pictures.board_1, pictures.door_sign].map(tinted)
+    return () => out.forEach(f => f())
+  }, [parts, ...Object.values(pictures)])
+
+  const cone = useRef<THREE.MeshBasicMaterial>(null), pool = useRef<THREE.MeshBasicMaterial>(null), halo = useRef<THREE.Mesh>(null), spill = useRef<THREE.MeshBasicMaterial>(null)
+  const drawn = useRef({ at: -1, tv: '' })
+  useFrame(({ camera, clock, size }, delta) => {
+    const t = clock.elapsedTime, screen = live.screen()
+    updateLight(moodOf(live.state), t, Math.min(0.1, delta))
+    const dark = light.lamp * 1.25 * (1.5 - light.level * 0.5), glow = halo.current!.material as THREE.MeshBasicMaterial
+    cone.current!.opacity = (0.1 + 0.42 * light.lamp) * light.level
+    pool.current!.opacity = (0.06 + 0.24 * light.lamp) * light.level
+    glow.color.set(GLOW[screen]); spill.current!.color.set(GLOW[screen])
+    glow.opacity = 0.08 + 0.34 * dark
+    spill.current!.opacity = 0.05 + 0.3 * dark
+    halo.current!.quaternion.copy(camera.quaternion)
+    parts.named.tube!.color.set('#fffdf0').multiplyScalar(0.25 + 0.75 * light.level)
+    parts.named.sky_note!.color.copy(light.sky)
+
+    // The visitor's own time
+    const d = new Date(), minutes = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60
+    parts.minute.rotation.z = -minutes / 60 * Math.PI * 2
+    parts.hour.rotation.z = -minutes / 720 * Math.PI * 2
+
+    // Pictures: the computer moves, the TV changes only with the news
+    const redraw = (m: THREE.MeshBasicMaterial, draw: (g: CanvasRenderingContext2D) => void) => {
+      draw((m.map as THREE.CanvasTexture<HTMLCanvasElement>).image.getContext('2d')!)
+      m.map!.needsUpdate = true
+    }
+    if (t - drawn.current.at > (calm ? 1 : 0.05)) { drawn.current.at = t; redraw(computer, g => drawComputer(g, calm ? 0.3 : t)) }
+    const news = [screen, live.state.data?.since, document.fonts.check('54px Chango')].join()
+    if (news !== drawn.current.tv) { drawn.current.tv = news; redraw(tv, drawTv) }
+
+    bounds.setFromObject(parts.screen).expandByScalar(0.05)
+    const xs: number[] = [], ys: number[] = []
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? bounds.max.x : bounds.min.x, i & 2 ? bounds.max.y : bounds.min.y, i & 4 ? bounds.max.z : bounds.min.z).project(camera)
+      xs.push((corner.x + 1) / 2 * size.width); ys.push((1 - corner.y) / 2 * size.height)
+    }
+    Object.assign(screenBox, { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) })
+  })
+  const { crt, lamp } = lab, add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }
   return <>
     <primitive object={room} />
-    <primitive object={old} position={[lab.crt.x, 0, lab.crt.z]} rotation-y={lab.crt.turn} />
+    <primitive object={old} position={[crt.x, 0, crt.z]} rotation-y={crt.turn} />
+    <mesh position={[lamp.x, 1.78, lamp.z]}><planeGeometry args={[2.6, 1.9]} /><meshBasicMaterial ref={cone} map={beam} {...add} /></mesh>
+    <mesh position={[lamp.x, 0.004, lamp.z + 1.2]} rotation-x={-Math.PI / 2}><planeGeometry args={[4.6, 3.4]} /><meshBasicMaterial ref={pool} map={soft} color="#fff3cf" {...add} /></mesh>
+    <mesh ref={halo} position={[crt.x - 0.06, 0.68, crt.z + 0.2]}><planeGeometry args={[1.9, 1.7]} /><meshBasicMaterial map={soft} {...add} /></mesh>
+    <mesh position={[crt.x - 0.28, 0.005, crt.z + 0.48]} rotation-x={-Math.PI / 2}><planeGeometry args={[1.5, 1]} /><meshBasicMaterial ref={spill} map={soft} {...add} /></mesh>
   </>
 }
+const nothing: Draw = () => {}

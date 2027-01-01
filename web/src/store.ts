@@ -11,7 +11,7 @@ export function dispatch(action: Action) {
   world = next
   for (const l of listeners) l()
 }
-const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
+export const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
 
 /** The world changes every frame, so pick something small: a string, number or boolean */
 export const useWorld = <T extends string | number | boolean | null | undefined>(pick: (w: World) => T): T =>

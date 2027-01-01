@@ -2,6 +2,14 @@ import { Canvas } from '@react-three/fiber'
 import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { firstFur, models } from './cat/looks'
 import { Scene } from './Scene'
+import { openAudio, setSound, useSound } from './sound/sound'
+import { startTalking, stopTalking, useTalk } from './sound/talk'
+import { direct } from './station/director'
+import { closeTerminal, openTerminal, useTerminal } from './station/popup'
+import { Terminal } from './station/Terminal'
+import { History } from './status/History'
+import { dev, live, now, pretend, pretends, send, startLive, useLive } from './status/live'
+import { headline } from './status/status'
 import { dispatch, ME, recall, remember, useWorld } from './store'
 import { lines } from './world/lines'
 import { laboratory as room } from './world/rooms'
@@ -18,28 +26,31 @@ function lastLook(): Look {
 }
 
 export function App() {
-  const [look, setLook] = useState(lastLook), [inside, setInside] = useState(false), [ready, setReady] = useState(false)
+  const [look, setLook] = useState(lastLook), [inside, setInside] = useState(false), [ready, setReady] = useState(false), { possible } = useTalk()
   useEffect(() => { dispatch({ type: 'enter', id: ME, look, room: room.id }) }, [])
   useEffect(() => { dispatch({ type: 'dress', id: ME, look }) }, [look])
+  useEffect(() => { const off = direct(); startLive(); return off }, [])
   useKeys(inside)
   const pick = (next: Look) => { setLook(next); remember('cat', models[next.model].label); remember('fur', next.fur) }
 
   if (!can3d) return <Sorry text="This browser cannot show 3D." />
   return <Guard>
-    <div className="fixed inset-0 touch-none" aria-hidden>
+    <div id="stage" className="fixed inset-0 touch-none" aria-hidden>
       <Canvas flat gl={{ stencil: true, antialias: true }} dpr={[1, 2]} camera={{ fov: 28, near: 0.1, far: 40 }}>
         <Suspense fallback={null}><Scene inside={inside} /><Ready done={() => setReady(true)} /></Suspense>
       </Canvas>
     </div>
     <div id="bubbles" role="log" aria-label="What cats say" className="pointer-events-none fixed inset-0 overflow-hidden" />
-    <header className="pointer-events-none fixed left-3 top-3 max-w-[calc(100%-24px)] rounded-xl bg-wall/85 px-3 py-2">
+    <header className="pointer-events-none fixed left-3 top-3 max-w-[calc(100%-24px)] rounded-xl bg-wall/95 px-3 py-2">
       <h1 className="font-loud text-[clamp(24px,4.5vw,38px)] leading-none short:text-xl">{room.name}</h1>
-      <p className="mt-1 short:text-sm" role="status">{!ready ? 'Opening the door…' : inside ? <Doing /> : 'Who are you today?'}</p>
+      <Headline />
+      <p className="mt-0.5 text-sm" role="status">{!ready ? 'Opening the door…' : inside ? <Doing /> : 'Who are you today?'}</p>
     </header>
+    <Terminal />
     <footer className="pointer-events-none fixed inset-x-0 bottom-3 grid justify-items-center gap-2.5 px-3 *:pointer-events-auto short:bottom-1.5 short:gap-1.5">
-      {inside ? <Bar /> : <Wardrobe look={look} pick={pick} ready={ready} enter={() => setInside(true)} />}
-      <p className="rounded-lg bg-wall/85 px-3 py-0.5 text-center text-sm text-balance">
-        Unofficial student project, not run by USC. Still being built: <a className="font-extrabold underline underline-offset-3" href="/">check ISMIS here</a>.
+      {inside ? <Bar /> : <Wardrobe look={look} pick={pick} ready={ready} enter={() => { openAudio(); setInside(true); send({ type: 'start' }) }} />}
+      <p className="rounded-lg bg-wall/85 px-3 py-0.5 text-center text-sm text-balance short:text-xs tiny:text-xs">
+        {inside && possible && <span className="hidden short:inline tiny:inline">Your voice never leaves this browser. </span>}Unofficial student project, not run by USC. One computer checks ISMIS once a minute, so it may look different from where you are. <a className="font-extrabold underline underline-offset-3" href="https://ismis.usc.edu.ph/" target="_blank" rel="noopener">Open ISMIS</a>
       </p>
     </footer>
   </Guard>
@@ -50,10 +61,15 @@ function Ready({ done }: { done: () => void }) {
   return null
 }
 
+function Headline() {
+  const text = useLive(() => dev ? 'Made-up data, for testing.' : headline(live.state, now()))
+  return <p className="mt-1 font-extrabold short:text-sm" role="status">{text}</p>
+}
 function Doing() {
-  const doing = useWorld(w => { const c = w.cats[ME]; return c?.doing === 'use' ? c.spot : null })
-  const spot = room.spots.find(s => s.id === doing)
-  return <>{!spot ? touch ? 'Tap the floor to walk.' : 'Click the floor to walk, or use the arrow keys.' : spot.kind === 'computer' ? 'Looking very busy.' : 'Staring at a computer that is not on.'}</>
+  const doing = useWorld(w => { const c = w.cats[ME]; return c?.doing === 'use' ? c.spot : null }), { on, problem } = useTalk()
+  const spot = room.spots.find(s => s.id === doing), up = useLive(live.screen) === 'up'
+  return <>{on ? 'Say something. Your voice stays on this device.' : problem ? problem : spot?.kind === 'computer' ? 'Looking very busy.'
+    : spot ? up ? 'It worked. Go, before it changes its mind.' : 'Waiting, so you don\'t have to.' : touch ? 'Tap the floor to walk. Poke the cat.' : 'Click the floor to walk, or use the arrow keys. Poke the cat.'}</>
 }
 
 function Wardrobe({ look, pick, ready, enter }: { look: Look; pick: (l: Look) => void; ready: boolean; enter: () => void }) {
@@ -77,7 +93,10 @@ function Wardrobe({ look, pick, ready, enter }: { look: Look; pick: (l: Look) =>
 }
 
 function Bar() {
-  const [open, setOpen] = useState<'say' | 'go' | null>(null), bar = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null)
+  const [open, setOpen] = useState<'say' | 'go' | 'sound' | null>(null), [past, setPast] = useState(false), talk = useTalk(), sound = useSound(), log = useTerminal(), up = useLive(live.screen) === 'up'
+  const waiting = useWorld(w => w.cats[ME]?.doing === 'use' && w.cats[ME]?.spot === 'crt')
+  useEffect(() => { if (!waiting) closeTerminal() }, [waiting])
+  const bar = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null)
   const close = () => { setOpen(null); opener.current?.focus() }
   useEffect(() => {
     if (!open) return
@@ -86,7 +105,7 @@ function Bar() {
     addEventListener('keydown', key); addEventListener('pointerdown', away)
     return () => { removeEventListener('keydown', key); removeEventListener('pointerdown', away) }
   }, [open])
-  const toggle = (which: 'say' | 'go') => ({
+  const toggle = (which: 'say' | 'go' | 'sound') => ({
     className: 'btn', 'aria-expanded': open === which, 'aria-controls': 'menu',
     onClick: (e: React.MouseEvent<HTMLButtonElement>) => { opener.current = e.currentTarget; setOpen(open === which ? null : which) },
   })
@@ -94,11 +113,26 @@ function Bar() {
     ? lines.map(text => ({ key: text, label: text, run: () => dispatch({ type: 'say', id: ME, text }) }))
     : room.spots.map(s => ({ key: s.id, label: s.name, run: () => dispatch({ type: 'use', id: ME, spot: s.id }) }))
   return <div ref={bar} className="grid justify-items-center gap-2">
-    {open && <div id="menu" role="group" aria-label={open === 'say' ? 'Lines' : 'Places'}
+    {open === 'sound' ? <div id="menu" role="group" aria-label="Sound" className="flex items-center gap-3 rounded-2xl border-3 border-ink bg-wall p-2.5">
+      <button className="btn" aria-pressed={sound.on} onClick={() => setSound({ on: !sound.on })}>{sound.on ? 'Sound on' : 'Sound off'}</button>
+      <input type="range" min="0" max="1" step="0.05" aria-label="Volume" value={sound.volume} className="h-11 w-36 accent-lace" onChange={e => setSound({ volume: +e.target.value, on: +e.target.value > 0 })} />
+    </div> : open && <div id="menu" role="group" aria-label={open === 'say' ? 'Lines' : 'Places'}
       className="flex max-h-[42dvh] max-w-xl flex-wrap justify-center gap-1.5 overflow-auto rounded-2xl border-3 border-ink bg-wall p-2.5">
       {choices.map(c => <button key={c.key} className="btn" onClick={() => { c.run(); close() }}>{c.label}</button>)}
     </div>}
-    <div className="flex gap-2"><button {...toggle('say')}>Say something</button><button {...toggle('go')}>Go to</button></div>
+    <div id="bar" className="flex flex-wrap justify-center gap-2 short:flex-nowrap tiny:gap-1.5">
+      <button {...toggle('say')}>Say something</button>
+      <button {...toggle('go')}>Go to</button>
+      {waiting && <button data-terminal className="btn" aria-expanded={log.open} aria-controls="terminal" onClick={() => log.open ? closeTerminal() : openTerminal(true)}>{up ? 'See ISMIS' : 'Check log'}</button>}
+      {talk.possible && <button className={`btn ${talk.on ? '!bg-brick' : ''}`} aria-pressed={talk.on} aria-describedby="private" onClick={() => talk.on ? stopTalking() : startTalking()}>{talk.on ? 'Stop listening' : 'Talk to the cat'}</button>}
+      <button {...toggle('sound')}>{sound.on ? 'Sound' : 'Sound off'}</button>
+      <button className="btn" onClick={() => setPast(true)}>History</button>
+    </div>
+    {talk.possible && <p id="private" className="rounded-lg bg-wall/85 px-3 py-0.5 text-sm short:hidden tiny:hidden">Your voice never leaves this browser.</p>}
+    {dev && <div className="flex flex-wrap justify-center gap-1" role="group" aria-label="Pretend">
+      {Object.entries(pretends).map(([k, label]) => <button key={k} className="btn !min-h-9 !px-2 text-sm" onClick={() => pretend(k as keyof typeof pretends)}>{label}</button>)}
+    </div>}
+    <History open={past} close={() => setPast(false)} />
   </div>
 }
 
@@ -116,6 +150,8 @@ function useKeys(on: boolean) {
     }
     const down = (e: KeyboardEvent) => {
       if (!Object.hasOwn(KEYS, e.code) || e.ctrlKey || e.metaKey || e.altKey) return
+      // The volume slider, the menus and open windows need their own arrow keys
+      if (e.target instanceof Element && e.target.closest('input, select, dialog')) return
       e.preventDefault()
       if (!e.repeat) { held.add(e.code); steer() }
     }
@@ -127,13 +163,17 @@ function useKeys(on: boolean) {
 }
 
 function Sorry({ text, again }: { text: string; again?: boolean }) {
+  const [past, setPast] = useState(false)
   return <main className="grid h-full place-content-center justify-items-center gap-4 p-5 text-center">
     <img src="/preview.jpg" alt="A cat in school uniform waiting beside an old computer" className="max-h-[50dvh] rounded-2xl border-3 border-ink" />
     <h1 className="font-loud text-2xl">{text}</h1>
+    <div><Headline /></div>
     <div className="flex flex-wrap justify-center gap-2">
       {again && <button className="btn" onClick={() => location.reload()}>Try again</button>}
-      <a className="btn grid place-content-center" href="/">Check ISMIS here</a>
+      <button className="btn" onClick={() => setPast(true)}>History</button>
+      <a className="btn grid place-content-center" href="https://ismis.usc.edu.ph/" target="_blank" rel="noopener">Open ISMIS</a>
     </div>
+    <History open={past} close={() => setPast(false)} />
   </main>
 }
 
