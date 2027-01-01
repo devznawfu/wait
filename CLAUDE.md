@@ -144,7 +144,13 @@ Design and order of work: `docs/superpowers/specs/2027-01-02-cat-lounge-design.m
 - `cat/`: model, fur, clips, eyes, mouth, bubble. `three/`: shadows and canvas pictures. `store.ts`: the one world.
 - The camera is fixed in front and never turns. On narrow screens it follows the visitor's cat sideways.
 - Lines a cat can say are in `world/lines.ts`. Put them in the page as text, never as HTML.
-- The old computer is only scenery until the ISMIS station is built. Nothing there may look like a real status.
+- `status/`: the state rules (`status.ts`, tested), the downloads (`live.ts`) and the history window. Waiting time counts
+  only while the cat is at the old computer. A new UP stays secret on every screen until this visitor's 0-30 s are over.
+- `station/`: what the old computer and the TV draw, the log and picture window, and `director.ts`, which turns
+  the status into what the visitor's cat does. `sound/`: the sound slots and "Talk to the cat".
+- When ISMIS comes up, the cat celebrates wherever it is: for 12 s in the room, or for as long as it stays at the computer.
+- A picture given to `usePicture` is drawn again when the fonts arrive, so pass the real drawing, never an empty one.
+- `?dev` shows made-up data and says so on the page.
 
 ### 3D models
 
@@ -161,7 +167,7 @@ somewhere else. Run `python tools/check_models.py` after every generation.
   with a canvas or image texture, and set `texture.flipY = false`.
 - `room.glb`: the office. Separate objects to animate: `sky`, `tube_0`, `tube_1`, `blades`,
   `blades_line`, `hand_hour`, `hand_minute`, and `sign` (has UVs, for the queue number).
-- `lab.glb`: the laboratory. The page draws on `board_0`, `board_1` and `door_sign`. Room budget: 40k triangles and
+- `lab.glb`: the laboratory. The page draws on `board_0`, `board_1`, `door_sign` and `tv`, and turns `hand_hour` and `hand_minute`. Room budget: 40k triangles and
   60 draw calls. Build one model with `python tools/make_character.py web/public lab`.
 - The kaldero, ladle and open mouth are inside the cat files. They stay invisible except in
   the celebrate clips.
