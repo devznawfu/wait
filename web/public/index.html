@@ -877,6 +877,23 @@ function bend(c, name, { turn = 0, nod = 0, tilt = 0, x = 0, y = 0, scale }) {
 }
 const closeEye = s => { const w = s < .5 ? 2 * Math.sqrt(s * (1 - s)) : 1; return [w / .02, s / .02, w / .02] }
 const swell = (t, l) => Math.sin(Math.PI * Math.min(1, t / l)) ** .6
+// Roll the pupils over the curved eyeballs. Sliding them straight sinks one edge into the eye.
+// Eye size and place come from make_character.py: SCALE * HEAD_SIZE, then the eye ellipsoid.
+const EYE = .13 * 1.12, eyeSize = new THREE.Vector3(.53, .57, .25).multiplyScalar(EYE)
+const roll = new THREE.Matrix4(), step = new THREE.Matrix4(), angles = new THREE.Euler()
+function rollEyes(c, x, y) {
+  for (const [name, side] of [['pupil_left', 1], ['pupil_right', -1]]) {
+    const b = c.group.getObjectByName(name), cx = side * .86 * EYE, cy = .2103 + .07 * EYE, cz = .2752 - .27 * EYE
+    roll.makeTranslation(cx, cy, cz)
+      .multiply(step.makeScale(eyeSize.x, eyeSize.y, eyeSize.z))
+      .multiply(step.makeRotationFromEuler(angles.set(-y, x, 0)))
+      .multiply(step.makeScale(1 / eyeSize.x, 1 / eyeSize.y, 1 / eyeSize.z))
+      .multiply(step.makeTranslation(-cx, -cy, -cz))
+    b.matrixAutoUpdate = false      // the roll shears, so it only fits in the matrix
+    b.updateMatrix()
+    b.matrix.premultiply(roll)
+  }
+}
 let attention = 0, mouth = 0
 function overlay(c, dt) {
   const clipName = c.now?.getClip().name || ''
@@ -886,7 +903,6 @@ function overlay(c, dt) {
   attention = mix(attention, noticed ? 1 : 0, 1 - Math.exp(-dt * 7))
   gaze.x = mix(gaze.x, gaze.tx, 1 - Math.exp(-dt * 9)); gaze.y = mix(gaze.y, gaze.ty, 1 - Math.exp(-dt * 9))
   const facing = clipName === 'idle_stare' ? 1 : away ? attention : 0
-  for (const s of ['left', 'right']) bend(c, `pupil_${s}`, { x: gaze.x * .02 * facing, y: gaze.y * .022 * facing })
   if (attention > .01 && away) bend(c, 'head', { turn: -52 * attention })
   let level = 0
   if (talk.meter) {
@@ -917,6 +933,7 @@ function overlay(c, dt) {
     if (['tail', 'enough'].includes(react.part)) for (const s of ['left', 'right']) bend(c, `pupil_${s}`, { scale: [1 - .5 * k, 1 - .5 * k, 1] })
     if (t > react.life) react = null
   }
+  rollEyes(c, gaze.x * .26 * facing, gaze.y * .26 * facing)
   if (gape > .03 && !clipName.startsWith('celebrate')) bend(c, 'scream', { scale: [(.5 + .2 * gape) * 1000, (.12 + .85 * gape) * 1000, 800] })
 }
 
