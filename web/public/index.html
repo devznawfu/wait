@@ -54,33 +54,45 @@ button{min-height:44px;padding:0 14px;border:3px solid #1a100d;border-radius:12p
 #go{min-height:76px;min-width:min(300px,100%);padding:0 30px;border-radius:18px;background:#a33b22;color:#fff;font:400 34px/1 Chango,sans-serif;box-shadow:0 7px 0 #1a100d;margin-bottom:9px}
 #go:not(:disabled):hover{background:#b8472c}#go:not(:disabled):active{transform:translateY(5px);box-shadow:0 2px 0 #1a100d}
 #go:disabled{opacity:1;background:#d9c9a3;color:#5b4a36;font-size:24px;cursor:default}
-#volume{width:96px;height:44px;margin:0;accent-color:#2f8350;cursor:pointer}#note:focus{outline:none}
+#volume{width:96px;height:44px;margin:0;accent-color:#2f8350;cursor:pointer}#note:focus{outline:none}#now{font-weight:800}
+#history{width:min(440px,100vw - 24px);max-height:calc(100dvh - 24px);padding:18px 20px;border:3px solid #1a100d;border-radius:18px;background:#fff6df;color:inherit;box-shadow:0 10px 0 #1a100d}#history[open]{display:flex;flex-direction:column}#history::backdrop{background:rgba(26,16,13,.5)}
+#history h2{margin:0 0 12px;font:400 24px/1.1 Chango,sans-serif}#history h3{margin:14px 0 4px;font-size:16px}#history dl{display:flex;gap:10px;margin:0}#history dl div{flex:1;padding:8px 12px;border:2px solid #1a100d;border-radius:12px;background:#fff}#history dt{font-size:14px}#history dd{margin:0;font-size:24px;font-weight:800}
+#list{overflow:auto;min-height:60px;max-height:220px}#list table{width:100%;border-collapse:collapse}#list td{padding:6px 0;border-top:1px solid #d9c9a3}#list td+td{text-align:right}#history .small{font-size:14px}
+#history form{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-top:14px}#rate{min-height:44px;border:2px solid #1a100d;border-radius:10px;background:#fff;font:inherit;color:inherit}#history :focus-visible{outline:3px solid #2f5590;outline-offset:2px}
 #private,#about{flex:1 0 100%;max-width:none;margin:0;text-align:center;font-size:14px;text-wrap:balance}#about a{color:inherit;font-weight:800;text-underline-offset:3px}.no3d #about{flex:0 1 auto}
 button:disabled{opacity:.5}button:hover{background:#fff}button[aria-pressed=true]{background:#2f8350;color:#fff}
 [hidden]{display:none!important}
-body.no3d{background:#eddcae url(preview.jpg) 36% 50%/cover}.no3d #note,.no3d #about{width:fit-content;padding:6px 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df}.no3d #stage,.no3d #peek,.no3d #term,.no3d nav div,.no3d #go{display:none!important}
+body.no3d{background:#eddcae url(preview.jpg) 36% 50%/cover}.no3d #now,.no3d #note,.no3d #about{width:fit-content;padding:6px 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df}.no3d #stage,.no3d #peek,.no3d #term,.no3d nav div,.no3d #go{display:none!important}
 button:focus-visible{outline:3px solid #2f5590;outline-offset:3px}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
 <body>
 <div id="stage"></div>
-<header><h1>Waiting for ISMIS</h1><p id="note" role="status" tabindex="-1">Opening the office…</p></header>
+<header><h1>Waiting for ISMIS</h1><p id="now" role="status">Asking the checker…</p><p id="note" role="status" tabindex="-1">Opening the office…</p></header>
 <button id="peek" aria-expanded="false" aria-controls="term">Show the check log</button>
 <section id="term" aria-label="ISMIS check log" inert>
 <header><i></i><i></i><i></i><span id="bar"></span><button id="tab"></button></header>
 <div id="log" tabindex="0" role="log" aria-live="off" aria-label="Checks, newest last"></div>
-<figure id="shot"><canvas id="shotpic" width="960" height="540" role="img" aria-label="Placeholder for the ISMIS screenshot"></canvas></figure>
-<p id="opensite"><span>Placeholder: no screenshot yet</span><a href="https://ismis.usc.edu.ph/" target="_blank" rel="noopener">Open ISMIS</a></p>
+<figure id="shot"><canvas id="shotpic" width="960" height="540" role="img" aria-label="Picture of the public ISMIS page"></canvas></figure>
+<p id="opensite"><span id="taken">No picture yet</span><a href="https://ismis.usc.edu.ph/" target="_blank" rel="noopener">Open ISMIS</a></p>
 <p id="source"><span id="from">Sample log</span><label for="csv">Load my ismis_audit.csv</label><input id="csv" type="file" accept=".csv,text/csv"></p>
 </section>
+<dialog id="history" aria-labelledby="pasttitle">
+<h2 id="pasttitle">How ISMIS has been</h2>
+<dl><div><dt>Up, last 24 hours</dt><dd id="day"></dd></div><div><dt>Up, last 7 days</dt><dd id="week"></dd></div></dl>
+<h3>Outages</h3>
+<div id="list" tabindex="0" role="region" aria-label="Outages, newest first"><p id="none"></p><table><tbody id="outages"></tbody></table></div>
+<p class="small">Philippine time. Uptime is the share of our checks that worked, while the checker was running.</p>
+<form method="dialog"><label>Update this page every <select id="rate"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">minute</option><option value="120">2 minutes</option></select></label><button>Close</button></form>
+</dialog>
 <nav>
 <div id="move" role="group" aria-label="What happens"></div>
 <div id="who" role="group" aria-label="Which cat"></div>
 <button id="go" disabled>Pick a cat</button>
-<div id="ears" role="group" aria-label="Voice and sound"><button id="talk" aria-pressed="false" hidden>Talk to the cat</button><button id="sound" aria-pressed="true">Sound on</button><input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume"></div>
+<div id="ears" role="group" aria-label="Voice and sound"><button id="talk" aria-pressed="false" hidden>Talk to the cat</button><button id="sound" aria-pressed="true">Sound on</button><input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume"><button id="past">History</button></div>
 <p id="private" hidden>Your voice never leaves this browser.</p>
-<p id="about">Unofficial student project, not run by USC. This is a demo: nothing checks ISMIS yet, so this is not its real status. <a href="https://ismis.usc.edu.ph/" target="_blank" rel="noopener">Open ISMIS</a></p>
+<p id="about">Unofficial student project, not run by USC. One computer checks ISMIS once a minute, so it may look different from where you are. <a href="https://ismis.usc.edu.ph/" target="_blank" rel="noopener">Open ISMIS</a></p>
 </nav>
 <script>
 function noScene(why) {
@@ -88,8 +100,10 @@ function noScene(why) {
   document.getElementById('note').textContent = why
 }
 </script>
+<script type="module" src="live.mjs"></script>
 <script type="module" onerror="noScene('The 3D part did not load, so here is a picture of it waiting. Reload to try again.')">
 import * as THREE from 'three'
+import { live, dev } from './live.mjs'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -115,7 +129,6 @@ controls.minAzimuthAngle = -.75
 controls.maxAzimuthAngle = .75
 
 // ?dev shows the buttons that jump to any state, with made-up data
-const dev = new URLSearchParams(location.search).has('dev')
 let started = dev
 const CAT = -.46, DESK = { x: .52, z: .02, turn: -.42 }
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
@@ -329,18 +342,32 @@ const screens = {
     text('Loading ISMIS' + '.'.repeat(t * 2 % 4), 300, 36, '#bef0cd')
   },
   error() {
-    text('503', 175, 130, '#ff9d8a')
+    const d = live.state.data, code = dev ? '503' : /^HTTP (\d+)$/.exec(d?.detail)?.[1]
+    text(code ?? 'NOPE', 175, 130, '#ff9d8a')
     text('ISMIS is still down', 245, 36, '#ffd9cf')
-    text('Try again, I guess', 300, 28, '#c99f95')
+    text(dev || code ? 'Try again, I guess' : d.detail, 300, 28, '#c99f95')
+  },
+  asleep(t) {
+    text('z'.repeat(1 + t % 3), 170, 110, '#8fa9c9')
+    text('The checker is asleep', 250, 36, '#dcebe1')
+    text('so nobody knows', 295, 28, '#8fa79a')
   },
   up(t) {
+    if (shot) {
+      const h = 512 * shot.naturalHeight / shot.naturalWidth
+      g2.drawImage(shot, 0, 56, 512, h)
+      g2.fillStyle = '#2f8350'
+      g2.fillRect(0, 0, 512, 64); g2.fillRect(0, 334, 512, 50)
+      text("IT'S UP", 47, 46, '#fff')
+      return text('Picture from ' + live.when(shot.takenAt), 367, 26, '#eaffc2')
+    }
     g2.fillStyle = t * 2 % 1 < .5 ? '#2f8350' : '#3da866'
     g2.fillRect(0, 0, 512, 384)
     text("IT'S UP", 200, 118, '#fff')
     text('GO GO GO', 280, 54, '#eaffc2')
   },
 }
-let screen = 'buffering', screenMesh = null
+let screen = 'buffering', screenMesh = null, shot = null
 function draw(t) {
   g2.fillStyle = '#16241f'
   g2.fillRect(0, 0, 512, 384)
@@ -393,7 +420,7 @@ function liveRoom(t, dt) {
   for (const m of tinted) m.material.color.setRGB(m.color.r * light.tint[0] * on, m.color.g * light.tint[1] * on, m.color.b * light.tint[2] * on)
   cone.material.opacity = (.1 + .42 * light.lamp) * light.level
   pool.material.opacity = (.06 + .24 * light.lamp) * light.level
-  const c = { buffering: '#8fe6b4', error: '#ff8c74', up: '#6dff9a' }[screen]
+  const c = { asleep: '#7f93b8', buffering: '#8fe6b4', error: '#ff8c74', up: '#6dff9a' }[screen]
   halo.material.color.set(c)
   spill.material.color.set(c)
   halo.material.opacity = .08 + .34 * dark * (1.5 - light.level * .5)
@@ -410,9 +437,30 @@ function liveRoom(t, dt) {
 
 // ---- Check log in the terminal ----
 const wall = document.getElementById('log'), from = document.getElementById('from')
-let real = null, next = 0, minute = 0
+let real = null, next = 0, minute = 0, shown = '', gaveUp = false
+// The real log: add only the checks that are new, and say so when they stop coming
+function showLog() {
+  const fresh = live.isFresh() || live.state.data?.status === 'UNKNOWN' && live.now() - Date.parse(live.state.data.checkedAt) < 180000
+  const say = t => add({ note: t })
+  if (!live.rows.length) {
+    if (!wall.children.length) say('No checks to show yet.')
+    return
+  }
+  if (!shown) wall.replaceChildren()
+  const news = live.rows.filter(r => r.time > shown), first = !shown
+  for (const r of news) add(r, !first && !calm)
+  shown = live.rows.at(-1).time
+  if (!fresh && !gaveUp) say('The checker stopped. Nothing new since then.')
+  gaveUp = !fresh
+  from.textContent = 'Real checks, Philippine time. One per minute.'
+}
+if (!dev) {
+  from.textContent = 'Real checks show up here.'
+  document.querySelector('#source label').hidden = document.getElementById('csv').hidden = true
+}
 function line(r) {
-  const ms = ['dns', 'tcp', 'tls', 'http'].filter(k => r[k + '_ms']).map(k => `${k} ${r[k + '_ms']}`).join('  ')
+  if (r.note) return Object.assign(document.createElement('div'), { textContent: r.note })
+  const ms = ['dns', 'tcp', 'tls', 'http'].filter(k => (r[k + '_ms'] ?? '') !== '').map(k => `${k} ${r[k + '_ms']}`).join('  ')
   const d = document.createElement('div'), status = document.createElement('b')
   d.className = ['UP', 'DOWN'].includes(r.status) ? r.status : ''
   status.textContent = r.status.padEnd(7)
@@ -441,12 +489,7 @@ function tick() {
 }
 function fill() {
   wall.replaceChildren()
-  if (!dev) {
-    for (const t of ['No checks yet.', 'The checker is not connected,', 'so there is nothing real to show.']) wall.append(Object.assign(document.createElement('div'), { textContent: t }))
-    from.textContent = 'The real log will show up here.'
-    document.querySelector('#source label').hidden = document.getElementById('csv').hidden = true
-    return
-  }
+  if (!dev) return
   if (!real) for (let i = 0; i < 24; i++) add(sample(), false)
   else {
     next = calm ? real.length : Math.min(24, Math.max(1, real.length - 60))
@@ -500,14 +543,28 @@ function mode(web) {       // the same window shows either the site or the log
   term.setAttribute('aria-label', web ? 'Picture of the ISMIS website' : 'ISMIS check log')
 }
 tab.onclick = () => { mode(!term.classList.contains('web')); place(); wall.scrollTop = wall.scrollHeight }
-{
-  // Stand-in for the checker's screenshot. Kept abstract so nobody mistakes it for ISMIS.
-  const c = document.getElementById('shotpic'), g = c.getContext('2d')
+// The checker's picture of ISMIS, downloaded only while it is up
+function showPicture() {
+  const c = document.getElementById('shotpic'), g = c.getContext('2d'), taken = document.getElementById('taken')
   g.fillStyle = '#e9ede9'; g.fillRect(0, 0, 960, 540)
-  g.strokeStyle = '#b9c5bd'; g.lineWidth = 4; g.setLineDash([16, 12]); g.strokeRect(40, 40, 880, 460)
+  if (shot) {
+    g.drawImage(shot, 0, 0, 960, 540)
+    taken.textContent = `Picture from ${live.when(shot.takenAt)}${live.now() - Date.parse(shot.takenAt) > 180000 ? ', so it is old' : ''}`
+    return
+  }
   g.textAlign = 'center'; g.fillStyle = '#3c5147'
-  g.font = '800 52px Nunito, sans-serif'; g.fillText('The real ISMIS page shows up here', 480, 250)
-  g.font = '600 32px Nunito, sans-serif'; g.fillText('as a picture the checker takes every minute', 480, 308)
+  g.font = '800 52px Nunito, sans-serif'; g.fillText(dev ? 'The real ISMIS page shows up here' : 'No picture yet', 480, 250)
+  g.font = '600 32px Nunito, sans-serif'; g.fillText('The checker takes one every minute', 480, 308)
+}
+showPicture()
+let asked = ''
+function getPicture(takenAt) {
+  if (!takenAt || takenAt === asked) return
+  asked = takenAt
+  const image = new Image()
+  image.onload = () => { if (asked === takenAt) { shot = Object.assign(image, { takenAt }); showPicture() } }
+  image.onerror = () => { if (asked === takenAt) asked = '' }
+  image.src = 'data/screen.jpg?t=' + encodeURIComponent(takenAt)
 }
 function open(on, pin = false) {
   clearTimeout(closing)
@@ -587,7 +644,7 @@ function clip(name, once, fade) {
 function play(name) {
   const [first, then, show, when, clock] = moves[move = name]
   after = then
-  screen = dev ? show : 'buffering'      // never show a made-up error to a visitor
+  screen = show
   if (term.classList.contains('open')) mode(show === 'up')
   hour = when
   light.goal = clock
@@ -622,11 +679,38 @@ function layout() {
   document.getElementById('ears').hidden = !started
   document.getElementById('private').hidden = !started || document.getElementById('talk').hidden
 }
-// The longer the wait, the worse it gets
-const MINUTE = 60000
-function wearDown(since) {
-  const waited = Date.now() - since, mood = waited >= 120 * MINUTE ? '2 hours in' : waited >= 20 * MINUTE ? '20 minutes in' : null
-  if (mood && mood !== move) play(mood)
+// What the real status does to the room
+const moods = { wait: ['wait', 'afternoon'], tired: ['wait_tired', 'sunset'], unhinged: ['wait_unhinged', 'night'] }
+function follow(now, before) {
+  if (dev) return
+  showLog()
+  if (now.phase === 'idle') return
+  const [waiting, sky] = moods[now.mood], up = now.phase === 'celebrating', was = screen
+  screen = up ? 'up' : now.phase === 'asleep' ? 'asleep' : now.data.status === 'DOWN' && now.data.stage ? 'error' : 'buffering'
+  hour = up ? 'sunrise' : sky
+  if (up) getPicture(now.data.screenshotAt)
+  if (shot && term.classList.contains('web')) showPicture()
+  if ((was === 'up') !== up) {
+    queue(up)
+    if (term.classList.contains('open')) mode(up)
+  }
+  const act = (first, then, fade = .35) => { after = then; clip(first, !!then, fade) }
+  if (now.phase !== before.phase || now.mood !== before.mood && !up) {
+    if (up) {
+      act('celebrate', 'celebrate_loop', .08)
+      if (document.hidden) alarm()
+    } else if (now.phase === 'asleep') act('wait_tired', null)
+    else if (before.phase === 'idle') act('turn_to_monitor', waiting)
+    else act(waiting, null)
+  } else if (now.sighs !== before.sighs && !after) act('check_failed', waiting)
+}
+live.listen(follow)
+// The scene stands still in a hidden tab, so the noise has to come from here
+function alarm(left = 24) {
+  if (!document.hidden || live.state.phase !== 'celebrating' || !left) return
+  if (left % 8 === 0) playSound('scream', () => meow(1.5, 1.25, .55))
+  else playSound('clang', clang)
+  setTimeout(alarm, 500, left - 1)
 }
 go.onclick = () => {
   started = true
@@ -636,9 +720,7 @@ go.onclick = () => {
   reframe()
   note.textContent = HINT
   note.focus({ preventScroll: true })
-  play('Press START')
-  const since = Date.now()
-  setInterval(() => wearDown(since), 5000)
+  live.start()
 }
 
 // ---- Sounds, all made in code ----
@@ -992,7 +1074,7 @@ function loadCat(c) {
     scene.add(g.scene)
     c.mixer = new THREE.AnimationMixer(g.scene)
     c.clips = Object.fromEntries(g.animations.map(a => [a.name, c.mixer.clipAction(a)]))
-    c.mixer.addEventListener('finished', () => { if (after) { const next = after; after = null; clip(next, false, next === 'wait' ? .3 : 0) } })
+    c.mixer.addEventListener('finished', () => { if (after) { const next = after; after = null; clip(next, false, next === 'celebrate_loop' ? 0 : .3) } })
     c.group = g.scene
   }).catch(e => { c.job = null; throw e })
 }
