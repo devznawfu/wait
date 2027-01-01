@@ -34,12 +34,13 @@ body{margin:0;height:100dvh;overflow:hidden;color-scheme:light;background:#eddca
 #stage canvas{position:absolute;left:8px;top:8px;display:block;touch-action:none}
 header{position:fixed;top:16px;left:20px;right:20px;pointer-events:none}
 h1{margin:0;font:400 clamp(26px,5vw,40px)/1.05 Chango,sans-serif}
-p{margin:4px 0 0;max-width:340px}
+p{margin:4px 0 0;max-width:30em;text-wrap:balance}
 #source label{display:inline-block;padding:10px 0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 #csv{position:absolute;opacity:0;width:1px;height:1px}#source:has(#csv:focus-visible) label{outline:3px solid #2f5590;outline-offset:2px}
 nav{position:fixed;bottom:16px;left:0;right:0;display:grid;gap:8px;padding:0 10px;pointer-events:none}
 nav{display:flex!important;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:22px!important}#move{flex:1 0 100%}
-@media(max-width:560px){nav button{padding:0 11px}}
+@media(max-width:560px){nav{bottom:10px}nav button{padding:0 11px}#who,#who button{flex:1}#who{max-width:350px}#go{flex:0 1 350px}}
+@media(max-height:480px){h1{font-size:24px}nav{bottom:6px;gap:6px}#go{min-height:60px;font-size:28px}#who img{width:44px;height:44px}#private{flex:0 1 auto}}
 nav div{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}nav button,nav input,nav a{pointer-events:auto}
 button{min-height:44px;padding:0 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df;color:inherit;font:800 16px Nunito,sans-serif;cursor:pointer}
 #who button{display:flex;align-items:center;gap:10px;padding:4px 16px 4px 4px;font-size:18px}#who img{display:block;border-radius:7px}
@@ -624,7 +625,7 @@ go.onclick = () => {
   ctx()
   loadSounds()
   layout()
-  frame()
+  reframe()
   note.textContent = HINT
   note.focus({ preventScroll: true })
   play('Press START')
@@ -776,7 +777,7 @@ async function startTalking() {
   tap.onaudioprocess = e => hear(new Float32Array(e.inputBuffer.getChannelData(0)))
   stream.getTracks()[0].onended = stopTalking
   talkButton.classList.add('live')
-  talkButton.textContent = 'Listening, press to stop'
+  talkButton.textContent = 'Stop listening'
   talkButton.setAttribute('aria-pressed', true)
   tell('Say something. Your voice stays on this device.')
 }
@@ -911,20 +912,40 @@ function overlay(c, dt) {
   if (gape > .03 && !clipName.startsWith('celebrate')) bend(c, 'scream', { scale: [(.5 + .2 * gape) * 1000, (.12 + .85 * gape) * 1000, 800] })
 }
 
-function frame() {
-  renderer.setSize(innerWidth, innerHeight)
-  camera.aspect = innerWidth / innerHeight
-  // keep the cat and desk between the title and the buttons
+// Where the scene sits between the title and the buttons
+function space() {
   const top = document.querySelector('body > header').getBoundingClientRect().bottom, bottom = document.querySelector('nav').getBoundingClientRect().top
-  const share = Math.max(.3, (bottom - top) / innerHeight)
+  return { share: Math.max(.3, (bottom - top) / innerHeight), middle: (top + bottom) / 2 }
+}
+let view = null, glide = null
+function aim({ share, middle }) {
+  view = { share, middle }
   const d = Math.max(1.98 / share, 2.12 / camera.aspect) / (2 * Math.tan(camera.fov * Math.PI / 360))
-  camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - (top + bottom) / 2, innerWidth, innerHeight)
+  camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - middle, innerWidth, innerHeight)
   controls.target.set(.03, .9, 0)
   camera.position.set(.03, .9 + d * .055, d)
   controls.update()
 }
+// Move there smoothly when the buttons change
+function reframe() {
+  if (calm) return frame()
+  glide = { from: view, to: space(), age: 0 }
+}
+function glideOn(dt) {
+  if (!glide) return
+  const k = Math.min(1, (glide.age += dt) / .6), e = 1 - (1 - k) ** 3, { from, to } = glide
+  aim({ share: mix(from.share, to.share, e), middle: mix(from.middle, to.middle, e) })
+  if (k === 1) glide = null
+}
+function frame() {
+  renderer.setSize(innerWidth, innerHeight)
+  camera.aspect = innerWidth / innerHeight
+  glide = null
+  aim(space())
+}
 addEventListener('resize', frame)
 frame()
+document.fonts.ready.then(frame)
 
 const loader = new GLTFLoader()
 const jobs = [loader.loadAsync('room.glb').then(g => {
@@ -970,6 +991,7 @@ renderer.setAnimationLoop(now => {
   unpose()
   for (const c of Object.values(cats)) c.mixer?.update(window.hold ? 0 : dt)
   if (cats[who]?.now && !window.hold) overlay(cats[who], dt)
+  glideOn(dt)
   draw(calm ? .3 : now / 1000)
   controls.update()
   liveRoom(now / 1000, dt)
