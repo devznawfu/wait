@@ -1,6 +1,6 @@
 # Cat lounge: three rooms
 
-Status: waiting for approval. Covers the **solo** version: one visitor, three rooms. Live visitors
+Status: approved. Covers the **solo** version: one visitor, three rooms. Live visitors
 get their own spec, but the choices here must not block them.
 
 ## Goal
@@ -154,9 +154,9 @@ Each step is usable on its own and gets its own plan and approval.
 
 1. **Laboratory**
    a. Lighter cats with palettes and the new clips, checked against today's look side by side
-   b. New app at `/next/` with walking, and the laboratory
+   b. New app at `/next/` with walking, the laboratory and the preset lines
    c. ISMIS station, TV, sounds, talking; compare with the old page; switch over
-2. **Comfy lounge:** doors, lounge, computer cats, emotes and preset lines
+2. **Comfy lounge:** doors, lounge, computer cats and emotes
 3. **Classroom:** room, then chess
 4. **Live visitors:** separate spec
 
