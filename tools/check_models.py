@@ -1,4 +1,4 @@
-"""python tools/check_models.py [folder]    Are the cats light enough, and is nothing missing?"""
+"""python tools/check_models.py [folder]    Are the cats and rooms light enough, and is nothing missing?"""
 import gzip
 import json
 import struct
@@ -13,11 +13,24 @@ BONES = {"root", "head", "belly", "scream", "pot", "ladle", *(f"{b}_{s}" for s i
     "ear", "pupil", "blink", "lid", "leg", "arm", "fore")), *(f"tail_{i}" for i in range(5))}
 
 
-def check(stem):
+def read(stem):
     data = (FOLDER / f"{stem}.glb").read_bytes()
     gltf = json.loads(data[20:20 + struct.unpack_from("<I", data, 12)[0]])
     parts = [p for m in gltf["meshes"] for p in m["primitives"]]
-    triangles = sum(gltf["accessors"][p["indices"]]["count"] // 3 for p in parts)
+    return data, gltf, parts, sum(gltf["accessors"][p["indices"]]["count"] // 3 for p in parts)
+
+
+def check_room(stem, needed):
+    """A room may have 40k triangles and 60 parts, and the page needs some of them by name."""
+    _, gltf, parts, triangles = read(stem)
+    missing = needed - {n.get("name") for n in gltf["nodes"]}
+    print(f"{stem}: {triangles} triangles, {len(parts)} parts")
+    return [f"{stem}: {what}" for what, bad in {
+        "too many triangles": triangles > 40_000, "too many parts": len(parts) > 60, f"missing: {missing}": missing}.items() if bad]
+
+
+def check(stem):
+    data, gltf, parts, triangles = read(stem)
     size = len(gzip.compress(data))
     girl = stem == "character_girl"
     looks = sum(f.stem.startswith("character_girl_") == girl for f in FOLDER.glob("character_*.png"))
@@ -30,6 +43,7 @@ def check(stem):
     }.items() if bad]
 
 
-problems = check("character") + check("character_girl")
+problems = check("character") + check("character_girl") + (
+    check_room("lab", {"lab", "board_0", "board_1", "door_sign"}) if (FOLDER / "lab.glb").exists() else ["lab.glb is missing"])
 print("\n".join(problems) or "ok")
 sys.exit(bool(problems))

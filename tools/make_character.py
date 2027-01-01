@@ -1,7 +1,7 @@
-"""Generate character.glb (him), character_girl.glb (her), monitor.glb and room.glb for wait.dcism.org.
+"""Generate character.glb (him), character_girl.glb (her), monitor.glb, room.glb and lab.glb for wait.dcism.org.
 
   pip install bpy scikit-image numpy pillow
-  python make_character.py [folder]      (default: web/public)
+  python make_character.py [folder] [name ...]      (default: web/public, everything)
 
 Shapes are signed distance functions (soft blends, like clay), meshed with marching cubes,
 then given flat unlit colors and an inverted-hull outline. Z is up, it faces -Y, and the
@@ -1387,6 +1387,138 @@ def build_room():
     bpy.ops.object.join()
     bpy.context.view_layer.objects.active.name = "room"
 
+# ---------- the laboratory ----------
+
+LAB = json.loads((Path(__file__).resolve().parent.parent / "web" / "src" / "rooms" / "lab.json").read_text())
+LAB_COLORS = {**COLORS, "wall": "#f1e5c6", "side": "#e0d2ae", "plank_a": "#d9b98a", "plank_b": "#d0ae7d", "gap": "#b8966a",
+              "skirting": "#4b3a34", "skirting_top": "#66524a", "desk": "#3a2f2e", "desk_side": "#2c2423", "desk_top": "#5a4844",
+              "black": "#2b2b31", "black_side": "#1f1f24", "black_top": "#4a4b54", "glass": "#1b2a33", "pad": "#34343b",
+              "door": "#6b4a35", "door_side": "#523727", "code_a": "#7fd6a0", "code_b": "#8fc7ea", "code_c": "#f0c674"}
+
+def group(work, spots):
+    """Build something around (0, 0) facing the viewer, then put a copy at each (x, z, turn), in meters."""
+    before = set(bpy.data.objects)
+    work()
+    parts = [o for o in bpy.data.objects if o not in before]
+    for k, (x, z, turn) in enumerate(spots):
+        c, s = np.cos(turn), np.sin(turn)
+        for part in parts:
+            obj = part.copy()
+            obj.data = part.data.copy()
+            bpy.context.collection.objects.link(obj)
+            for v in obj.data.vertices:
+                a, b, up = v.co
+                v.co = (a * c - b * s + x / SCALE, a * s + b * c - z / SCALE, up)
+    for part in parts:
+        bpy.data.objects.remove(part)
+
+def lab_desk():
+    w, d, h = (LAB["desk"][k] / SCALE / f for k, f in (("width", 2), ("depth", 2), ("height", 1)))
+    crate("desk_top", (0, 0, h - 0.12), (w, d, 0.12), "desk", "desk_side", "desk_top")
+    for s in (-1, 1):
+        crate(f"desk_leg_{s}", (s * (w - 0.15), 0.1, h / 2 - 0.12), (0.1, d - 0.25, h / 2 - 0.12), "desk", "desk_side", line=0.05)
+    crate("desk_back", (0, d - 0.25, h * 0.62), (w - 0.25, 0.06, h * 0.3), "desk_side", line=0.04)
+
+def lab_pc():
+    h, d = LAB["desk"]["height"] / SCALE, LAB["desk"]["depth"] / SCALE / 2
+    crate("foot", (0, d - 0.85, h + 0.05), (0.75, 0.45, 0.05), "black", "black_side", "black_top", line=0.04)
+    crate("neck", (0, d - 0.7, h + 0.45), (0.14, 0.1, 0.45), "black", "black_side", line=0.04)
+    z = h + 1.75
+    crate("monitor", (0, d - 0.85, z), (1.85, 0.12, 1.12), "black", "black_side", "black_top")
+    sheet("glass", -1.7, 1.7, z - 0.92, z + 0.98, d - 1.0, "glass")
+    for k, (x, length, color) in enumerate(((0, 1.3, "code_b"), (0.3, 1.9, "code_a"), (0.3, 1.1, "code_c"), (0.6, 1.6, "code_a"), (0.3, 0.7, "code_b"), (0, 0.9, "code_c"))):
+        sheet(f"code_{k}", -1.45 + x, -1.45 + x + length, z + 0.66 - 0.27 * k, z + 0.77 - 0.27 * k, d - 1.03, color)
+    crate("keyboard", (0, -d + 0.55, h + 0.06), (1.1, 0.34, 0.06), "black", "black_side", "black_top", line=0.035)
+    solid("mouse", ellipsoid((1.55, -d + 0.55, h + 0.05), (0.17, 0.26, 0.13)), (1.2, -d, h - 0.2), (1.9, -d + 1.1, h + 0.4), "black_top", step=0.05, tris=90, line=0.035)
+    crate("tower", (2.55, 0.5, 1.0), (0.42, 1.1, 1.0), "black", "black_side", "black_top", line=0.05)
+    disc("tower_light", 2.55, 1.6, 0.09, -0.63, "led", 10)
+    # Cables that nobody dares to untangle
+    for k, points in enumerate((((0.2, d - 0.5, h - 0.1), (0.9, d, 1.6), (-0.6, d + 0.05, 0.5), (0.8, d - 0.2, 0.1), (2.2, d - 0.1, 0.1)),
+                                ((-0.4, d - 0.5, h - 0.1), (-1.0, d, 1.2), (0.5, d + 0.1, 0.8), (-0.9, d - 0.3, 0.1), (-2.3, d - 0.2, 0.1)))):
+        t = np.linspace(0, len(points) - 1, 12)
+        path = [np.array([np.interp(u, range(len(points)), [p[i] for p in points]) for i in range(3)]) for u in t]
+        chain(f"cable_{k}", path, [0.055] * len(path), "line", step=0.06, tris=260, line=0)
+
+def lab_chair():
+    """A padded chair. Its back is away from the viewer side, which is where the knees go."""
+    top = LAB["chair"]["seat"] / SCALE
+    solid("seat", rounded_box((0, 0.1, top - 0.22), (1.35, 1.25, 0.22), 0.2), (-1.8, -1.6, top - 0.9), (1.8, 1.8, top + 0.4), "pad", step=0.1, tris=260)
+    solid("rest", rounded_box((0, 1.55, top + 2.5), (1.2, 0.2, 1.1), 0.2), (-1.7, 1.0, top + 1), (1.7, 2.1, top + 4), "pad", step=0.1, tris=240)
+    crate("spine", (0, 1.62, top + 0.7), (0.16, 0.08, 0.9), "black", "black_side", line=0.04)
+    crate("post", (0, 0.1, (top - 0.3) / 2), (0.14, 0.14, (top - 0.3) / 2), "black_top", "black", line=0.04)
+    for k in range(5):
+        a = k * TAU / 5 + 0.3
+        chain(f"leg_{k}", [np.array((0, 0.1, 0.35)), np.array((np.sin(a) * 1.1, 0.1 - np.cos(a) * 1.1, 0.15))], [0.11, 0.13], "black", step=0.08, tris=60, line=0.045)
+
+def build_lab():
+    """Back wall, side walls and floor form a box that is open toward the viewer. Positions come from lab.json."""
+    left, right, wall, near = LAB["left"] / SCALE, LAB["right"] / SCALE, -LAB["back"] / SCALE, -14 / SCALE
+    sheet("back_wall", left, right, 0, 60, wall, "wall")
+    for name, x, order in (("left", left, 1), ("right", right, -1)):
+        corners = [(x, near, 0), (x, wall, 0), (x, wall, 60), (x, near, 60)]
+        add_object(f"{name}_wall", corners[::order], [(0, 1, 2, 3)], "side")
+        crate(f"{name}_skirting", (x, (wall + near) / 2, 0.45), (0.12, (wall - near) / 2, 0.45), "skirting", "skirting", "skirting_top", line=0.05)
+    # Wooden floor: staggered planks in two tones
+    planks, wide = {"plank_a": [], "plank_b": [], "gap": []}, 1.5
+    rows = int((wall - near) / wide) + 1
+    for j in range(rows):
+        y = wall - j * wide
+        edges = [left] + [x for x in np.arange(left - 9 + (j * 5) % 11, right, 11) if x > left] + [right]
+        for i, (a, b) in enumerate(zip(edges, edges[1:])):
+            planks["plank_a" if (i + j) % 2 else "plank_b"].append((a, b, y - wide, y, 0))
+            planks["gap"].append((b - 0.05, b, y - wide, y, 0.012))
+        planks["gap"].append((left, right, y - 0.05, y, 0.012))
+    for color, spots in planks.items():
+        verts = [v for a, b, y0, y1, z in spots for v in ((a, y0, z), (b, y0, z), (b, y1, z), (a, y1, z))]
+        add_object(color, verts, [tuple(range(k, k + 4)) for k in range(0, len(verts), 4)], color)
+    crate("skirting", (0, wall - 0.1, 0.45), (right, 0.12, 0.45), "skirting", top="skirting_top", line=0.05)
+
+    # Door, with a sign the page writes on
+    x, w, h = LAB["door"]["x"] / SCALE, LAB["door"]["width"] / SCALE / 2, LAB["door"]["height"] / SCALE
+    crate("door_frame", (x, wall - 0.12, h / 2 + 0.15), (w + 0.35, 0.14, h / 2 + 0.15), "skirting", "desk_side", "skirting_top")
+    crate("door", (x, wall - 0.3, h / 2), (w, 0.1, h / 2), "door", "door_side", line=0.04)
+    sheet("door_window_line", x - 1.2, x + 1.2, h - 4.1, h - 1.0, wall - 0.43, "line")
+    sheet("door_window", x - 1.1, x + 1.1, h - 4.0, h - 1.1, wall - 0.46, "sky_note")
+    solid("handle", ellipsoid((x + w - 0.6, wall - 0.6, h * 0.45), (0.22, 0.22, 0.22)), (x + w - 1.1, wall - 1.1, h * 0.45 - 0.5), (x + w - 0.1, wall - 0.1, h * 0.45 + 0.5), "metal", step=0.07, tris=90, line=0.04)
+    crate("sign_plate", (x, wall - 0.25, h + 1.25), (w + 0.1, 0.1, 0.62), "white", "case_dark", line=0.05)
+    sheet("door_sign", x - w, x + w, h + 0.72, h + 1.78, wall - 0.38, "white", uv=True)
+
+    # Whiteboards: blank here, the page scribbles on them
+    for k, board in enumerate(LAB["boards"]):
+        x, w = board["x"] / SCALE, board["width"] / SCALE / 2
+        crate(f"board_frame_{k}", (x, wall - 0.15, 13.6), (w, 0.15, 3.6), "metal", "steel_dark", "white")
+        sheet(f"board_{k}", x - w + 0.25, x + w - 0.25, 10.25, 16.95, wall - 0.33, "white", uv=True)
+        crate(f"tray_{k}", (x, wall - 0.5, 9.85), (w * 0.5, 0.25, 0.08), "metal", "steel_dark", "white", line=0.04)
+        for i, color in enumerate(("red", "code_b", "leaf")):
+            crate(f"marker_{k}_{i}", (x - 1.5 + i * 1.3, wall - 0.55, 10.02), (0.4, 0.08, 0.08), color, line=0.03)
+
+    # One long row against the wall that nobody uses, then three computers for the cats
+    row = [(x, LAB["row"]["z"], 0) for x in LAB["row"]["seats"]]
+    turn, reach = LAB["turn"], LAB["reach"]
+    seats = [(s["x"], s["z"], turn) for s in LAB["stations"]]
+    desks = [(x + reach, z, -turn) for x, z, _ in seats]
+    group(lab_desk, row + desks)
+    group(lab_pc, row + desks)
+    group(lab_chair, [(x + 0.1 * (-1) ** k, z + 0.42, np.pi + 0.35 * (-1) ** k) for k, (x, z, _) in enumerate(row)] + seats)
+
+    # Ceiling light, high enough to clear the boards and far enough right to clear the page title
+    x, z = 6.7, 21.5
+    for side in (-1, 1):
+        crate(f"wire_{side}", (x + side * 4, 8, z + 19), (0.035, 0.035, 19), "line", line=0)
+    crate("fixture", (x, 8, z), (5.2, 0.9, 0.2), "white", "case_dark", "case_dark")
+    crate("tube", (x, 8, z - 0.34), (4.8, 0.45, 0.14), "tube", line=0)
+
+    alone = {"door_sign", *(f"board_{k}" for k in range(len(LAB["boards"])))}
+    for obj in [o for o in bpy.context.collection.objects if o.type == "MESH"]:
+        for v in obj.data.vertices:
+            v.co *= SCALE
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in bpy.context.collection.objects:
+        obj.select_set(obj.type == "MESH" and obj.name not in alone)
+    bpy.context.view_layer.objects.active = bpy.data.objects["back_wall"]
+    bpy.ops.object.join()
+    bpy.context.view_layer.objects.active.name = "lab"
+
 # ---------- export ----------
 
 def export(out):
@@ -1433,7 +1565,13 @@ CAT_COLORS = {k: v for k, v in COLORS.items() if k not in (
     "white", "sky", "sky_note", "leaf", "red", "cork", "steel", "steel_light", "steel_dark", "tube")}
 
 if __name__ == "__main__":
-    make_cat("character", CAT_COLORS)
-    make_cat("character_girl", {**CAT_COLORS, **GIRL}, girl=True)
-    make("monitor.glb", COLORS, build_monitor)
-    make("room.glb", COLORS, build_room)
+    wanted = sys.argv[2:]
+    for name, build_it in {
+        "character": lambda: make_cat("character", CAT_COLORS),
+        "character_girl": lambda: make_cat("character_girl", {**CAT_COLORS, **GIRL}, girl=True),
+        "monitor": lambda: make("monitor.glb", COLORS, build_monitor),
+        "room": lambda: make("room.glb", COLORS, build_room),
+        "lab": lambda: make("lab.glb", LAB_COLORS, build_lab),
+    }.items():
+        if not wanted or name in wanted:
+            build_it()
