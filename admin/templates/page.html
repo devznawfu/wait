@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cat sounds admin</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<style nonce="{{ g.nonce }}">
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#eddcae;color:#1a100d;font:600 16px/1.45 Nunito,"Segoe UI",system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:24px 16px 60px}
+header{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{margin:0;font-size:32px;line-height:1.1}h2{margin:0;font-size:18px}p{margin:2px 0 0}
+ul{list-style:none;margin:20px 0 0;padding:0;border:3px solid #1a100d;border-radius:14px;overflow:hidden;background:#fff6df}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;padding:14px 16px;align-items:center}
+li+li{border-top:2px solid #e0cc98}
+li.over{background:#d6ead9}
+.now{font-size:14px;color:#2b6b3f;overflow-wrap:anywhere}.custom .now{color:#8a3b1c}
+.acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+button,.file{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:3px solid #1a100d;border-radius:11px;background:#fff;color:inherit;font:inherit;font-size:15px;font-weight:800;cursor:pointer}
+.file,.main{background:#2f8350;color:#fff}button:disabled{opacity:.5;cursor:wait}
+.file:focus-within,button:focus-visible,input:focus-visible{outline:3px solid #2f5590;outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.volume{grid-column:1/-1;display:flex;gap:10px;align-items:center;font-size:14px}.volume input{flex:1;max-width:260px;accent-color:#2f8350;height:32px}
+li:not(.custom) .volume,li:not(.custom) .play,li:not(.custom) .reset{display:none}
+#say{position:sticky;top:0;z-index:1;margin-top:14px;padding:10px 14px;border-radius:10px;background:#6f9a7b;color:#0f1f15}#say.bad{background:#a33b22;color:#fff}#say:empty{display:none}
+form{max-width:360px;margin:12vh auto 0;padding:24px;border:3px solid #1a100d;border-radius:14px;background:#fff6df;display:grid;gap:12px}
+input[type=password]{width:100%;min-height:46px;padding:0 12px;border:3px solid #1a100d;border-radius:10px;font:inherit}
+@media(max-width:600px){li{grid-template-columns:minmax(0,1fr)}.acts{justify-content:flex-start}}
+</style>
+</head>
+<body>
+<main>
+{% if login %}
+<form method="post" action="/admin/login">
+  <h1>Cat sounds</h1>
+  {% if error %}<p id="say" class="bad" role="alert">{{ error }}</p>{% endif %}
+  <label for="password">Admin password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  <button class="main">Sign in</button>
+</form>
+{% else %}
+<header>
+  <div><h1>Cat sounds</h1><p>MP3, WAV, OGG or M4A, up to 3 MB. Drop a file on a row or press Upload.</p></div>
+  <button id="out">Sign out</button>
+</header>
+<div id="say" role="status"></div>
+<ul>
+{% for slot, (name, when, builtin) in slots.items() %}{% set s = index.get(slot) %}
+  <li data-slot="{{ slot }}" data-empty="{{ 'Built-in sound' if builtin else 'Silent' }}" {% if s %}class="custom" data-file="{{ s.file }}"{% endif %}>
+    <div><h2>{{ name }}</h2><p>{{ when }}</p><p class="now">{{ s.title if s else ('Built-in sound' if builtin else 'Silent') }}</p></div>
+    <div class="acts">
+      <button class="play">Play</button>
+      <label class="file">Upload<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" aria-label="Upload a file for {{ name }}"></label>
+      <button class="reset">{{ 'Use built-in' if builtin else 'Make silent' }}</button>
+    </div>
+    <label class="volume">Volume <input type="range" min="0" max="1" step="0.05" value="{{ s.volume if s else 0.8 }}"></label>
+  </li>
+{% endfor %}
+</ul>
+<script nonce="{{ g.nonce }}">
+const token = {{ token|tojson }}, say = document.getElementById('say'), player = new Audio()
+function tell(text, bad) { say.textContent = text; say.className = bad ? 'bad' : '' }
+async function call(path, method, body) {
+  const json = body && !(body instanceof FormData)
+  const r = await fetch('/admin/' + path, { method, headers: { 'X-Token': token, ...(json && { 'Content-Type': 'application/json' }) }, body: json ? JSON.stringify(body) : body })
+  if (r.status === 401) { location.href = '/admin/login'; throw Error('Sign in again.') }
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) throw Error(data.error || 'That did not work. Reload the page and try again.')
+  return data
+}
+for (const li of document.querySelectorAll('li')) {
+  const { slot } = li.dataset, name = li.querySelector('h2').textContent, now = li.querySelector('.now')
+  const volume = li.querySelector('.volume input'), input = li.querySelector('.file input')
+  const play = () => {
+    player.src = '/sounds/' + li.dataset.file
+    player.volume = +volume.value
+    player.play().catch(() => tell(`Your browser cannot play ${name}. Try an MP3.`, true))
+  }
+  const act = async job => {
+    li.querySelectorAll('button,input').forEach(e => { e.disabled = true })
+    try { await job() } catch (e) { tell(e.message, true) }
+    li.querySelectorAll('button,input').forEach(e => { e.disabled = false })
+  }
+  const upload = file => file && act(async () => {
+    tell(`Uploading ${file.name}…`)
+    const form = new FormData()
+    form.append('file', file)
+    const s = await call('sounds/' + slot, 'POST', form)
+    li.classList.add('custom')
+    li.dataset.file = s.file
+    now.textContent = s.title
+    volume.value = s.volume
+    tell(`${name} updated. Visitors hear it the next time they open the site.`)
+    play()
+  })
+  input.onchange = () => { upload(input.files[0]); input.value = '' }
+  li.ondragover = e => { e.preventDefault(); li.classList.add('over') }
+  li.ondragleave = () => li.classList.remove('over')
+  li.ondrop = e => { e.preventDefault(); li.classList.remove('over'); upload(e.dataTransfer.files[0]) }
+  li.querySelector('.play').onclick = play
+  volume.oninput = () => { player.volume = +volume.value }
+  volume.onchange = () => act(async () => { await call(`sounds/${slot}/volume`, 'POST', { volume: +volume.value }); tell(`${name} volume saved.`) })
+  li.querySelector('.reset').onclick = () => act(async () => {
+    await call('sounds/' + slot, 'DELETE')
+    player.pause()
+    li.classList.remove('custom')
+    now.textContent = li.dataset.empty
+    tell(`${name}: ${li.dataset.empty.toLowerCase()}.`)
+  })
+}
+// a file dropped beside a row must not replace the page
+addEventListener('dragover', e => e.preventDefault())
+addEventListener('drop', e => e.preventDefault())
+document.getElementById('out').onclick = async () => { await call('logout', 'POST').catch(() => {}); location.href = '/admin/login' }
+</script>
+{% endif %}
+</main>
+</body>
+</html>

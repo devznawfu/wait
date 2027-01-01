@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Waiting cats: talk to them</title>
+<meta name="claude:search" content="A 3D character viewer for a joke uptime monitor. A chubby cartoon cat in school uniform waits beside an old computer in a tired school office, from afternoon until night, under a flickering light. Press buttons to make it stare, turn to the monitor, wait, doze off, lose its mind, sigh, or scream and bang a pot when the site is up. Hovering or tapping the computer pops up a terminal with uptime check logs, from samples or the viewer's own CSV file. Poke the cat to annoy it, or talk and it repeats your voice. Pick either of two cats, drag to spin and scroll to zoom.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chango&family=Nunito:wght@600;800&family=Spline+Sans+Mono:wght@500;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;height:100dvh;overflow:hidden;color-scheme:light;background:#eddcae;color:#1a100d;font:600 16px/1.4 Nunito,sans-serif}
+#stage{position:fixed;inset:-8px}
+#stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 52%,transparent 55%,rgba(40,20,25,.34))}
+#peek{position:fixed;padding:0;min-height:0;border:0;background:none;pointer-events:none;color:transparent;font-size:0}
+#term{position:fixed;z-index:2;display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:min(560px,100vw - 24px);height:clamp(150px,29dvh,250px);background:#101a16;color:#bef0cd;border:3px solid #1a100d;border-radius:12px;box-shadow:0 14px 0 -4px rgba(26,16,13,.22);overflow:hidden;
+  opacity:0;visibility:hidden;transform:scale(.06);transition:transform .2s ease-in,opacity .16s ease-in,visibility 0s .2s}
+#term.open{opacity:1;visibility:visible;transform:none;transition:transform .42s cubic-bezier(.2,1.3,.35,1),opacity .12s}
+#term header{position:static;display:flex;align-items:center;gap:7px;padding:9px 12px;background:#25332d;color:#dcebe1;font:500 13px/1.3 'Spline Sans Mono',ui-monospace,Consolas,monospace;pointer-events:auto}
+#term i{flex:none;width:11px;height:11px;border-radius:50%;background:#d9654b}#term i+i{background:#e0b13f}#term i+i+i{background:#4fa968;margin-right:6px}
+#term header span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#log{overflow:auto;padding:6px 12px;font:500 12px/1.6 'Spline Sans Mono',ui-monospace,Consolas,monospace;scrollbar-color:#3d5449 transparent;overscroll-behavior:contain}
+#log div{white-space:pre;width:max-content}#log .DOWN b{color:#ff9d8a}#log .UP b{color:#6fe08f}#log b{font-weight:700}
+#log::after{content:"";display:inline-block;width:8px;height:15px;background:#bef0cd;vertical-align:-3px;animation:cursor 1.1s steps(1) infinite}
+#term #tab{flex:none;margin-left:auto;min-height:30px;padding:0 10px;border:2px solid #4b6257;border-radius:8px;background:none;color:inherit;font:700 13px Nunito,sans-serif}
+#tab[hidden]{display:none}#shot{margin:0;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);background:#e9ede9;overflow:hidden}#shot canvas{position:static;width:100%;height:100%;object-fit:contain}
+#opensite{margin:0;max-width:none;padding:0 12px;background:#1a2722;font-size:14px;display:flex;flex-wrap:wrap;gap:0 14px;align-items:center}#opensite a{padding:10px 0;color:#ffe08a;text-underline-offset:3px}
+#term.web{height:min(372px,37dvh + 60px)}
+@media(max-width:700px){#term.web{height:min(300px,37dvh)}}
+#term.web #log,#term.web #source,#term:not(.web) #shot,#term:not(.web) #opensite{display:none}
+#talk.live{background:#a33b22;color:#fff}#talk.live::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%;background:#fff}
+@keyframes cursor{50%{opacity:0}}
+#source{margin:0;max-width:none;padding:0 12px;background:#1a2722;font-size:14px;line-height:1.3;display:flex;flex-wrap:wrap;gap:0 10px;align-items:center}
+@media(prefers-reduced-motion:reduce){#term,#term.open{transition:none}#log::after{animation:none}}
+#stage canvas{position:absolute;left:8px;top:8px;display:block;touch-action:none}
+header{position:fixed;top:16px;left:20px;right:20px;pointer-events:none}
+h1{margin:0;font:400 clamp(26px,5vw,40px)/1.05 Chango,sans-serif}
+p{margin:4px 0 0;max-width:340px}
+#source label{display:inline-block;padding:10px 0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#csv{position:absolute;opacity:0;width:1px;height:1px}#source:has(#csv:focus-visible) label{outline:3px solid #2f5590;outline-offset:2px}
+nav{position:fixed;bottom:16px;left:0;right:0;display:grid;gap:8px;padding:0 10px;pointer-events:none}
+nav{display:flex!important;flex-wrap:wrap;justify-content:center;column-gap:22px!important}#move{flex:1 0 100%}
+@media(max-width:560px){nav button{padding:0 11px}}
+nav div{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}nav button{pointer-events:auto}
+button{min-height:44px;padding:0 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df;color:inherit;font:800 16px Nunito,sans-serif;cursor:pointer}
+button:disabled{opacity:.5}button:hover{background:#fff}button[aria-pressed=true]{background:#2f8350;color:#fff}
+button:focus-visible{outline:3px solid #2f5590;outline-offset:3px}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="stage"></div>
+<header><h1>Still waiting</h1><p id="note" role="status">Opening the office…</p></header>
+<button id="peek" aria-expanded="false" aria-controls="term">Show the check log</button>
+<section id="term" aria-label="ISMIS check log" inert>
+<header><i></i><i></i><i></i><span id="bar"></span><button id="tab"></button></header>
+<div id="log" tabindex="0" role="log" aria-live="off" aria-label="Checks, newest last"></div>
+<figure id="shot"><canvas id="shotpic" width="960" height="540" role="img" aria-label="Placeholder for the ISMIS screenshot"></canvas></figure>
+<p id="opensite"><span>Placeholder: no screenshot yet</span><a href="https://ismis.usc.edu.ph/" target="_blank" rel="noopener">Open ISMIS</a></p>
+<p id="source"><span id="from">Sample log</span><label for="csv">Load my ismis_audit.csv</label><input id="csv" type="file" accept=".csv,text/csv"></p>
+</section>
+<nav><div id="move" role="group" aria-label="What happens"></div><div id="who" role="group" aria-label="Which cat"></div><div id="ears" role="group" aria-label="Voice and sound"><button id="talk" aria-pressed="false">Talk to the cat</button><button id="sound" aria-pressed="true">Sound on</button></div></nav>
+<script type="module">
+import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+
+const stage = document.getElementById('stage'), note = document.getElementById('note')
+const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true })
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+stage.append(renderer.domElement)
+
+const scene = new THREE.Scene()
+const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 30)
+const controls = new OrbitControls(camera, renderer.domElement)
+controls.enableDamping = true
+controls.enablePan = false
+controls.minDistance = 1
+controls.maxDistance = 16
+controls.maxPolarAngle = Math.PI * .505
+controls.minPolarAngle = Math.PI * .3
+controls.minAzimuthAngle = -.75
+controls.maxAzimuthAngle = .75
+
+const CAT = -.46, DESK = { x: .52, z: .02, turn: -.42 }
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
+const mix = (a, b, t) => a + (b - a) * t
+
+// ---- Light ----
+// Nothing in the models reacts to light, so the room is lit by tinting every color at once.
+const tinted = [], room = {}
+function lightable(root, skip = []) {
+  root.traverse(o => {
+    if (!o.isMesh || skip.includes(o.name)) return
+    o.material = o.material.clone()
+    tinted.push({ material: o.material, color: o.material.color.clone() })
+  })
+}
+// Time of day: sky, tint of the whole room, clock in minutes, how badly the lamp behaves
+const times = {
+  afternoon: { sky: '#9fd3e6', tint: [1, 1, 1], lamp: .22, bad: .35 },
+  sunset: { sky: '#f29a5c', tint: [.98, .82, .7], lamp: .38, bad: .6 },
+  night: { sky: '#1d2747', tint: [.66, .7, .9], lamp: .66, bad: 1 },
+  sunrise: { sky: '#ffc98f', tint: [1.04, .99, .93], lamp: .1, bad: 0 },
+}
+const light = { sky: new THREE.Color(times.afternoon.sky), tint: [1, 1, 1], lamp: .22, bad: .35, level: 1, minutes: 16 * 60 + 58, goal: 16 * 60 + 58 }
+let hour = 'afternoon'
+// A dying tube: short dips, never more than two in a second
+function flicker(t) {
+  if (calm) return 1
+  const cycle = 7 - 3.4 * light.bad, u = t % cycle, n = Math.floor(t / cycle)
+  const dips = [[.0, .07], [.42, .5 + .22 * light.bad]]
+  const off = dips.some(([a, b], i) => u > a && u < b && (i || n % 2 === 0))
+  return off ? 1 - .85 * Math.min(1, light.bad + .25) : 1 - .02 * Math.sin(t * 50)
+}
+const gradient = (draw, w = 256, hh = 256) => {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: hh })
+  draw(c.getContext('2d'), w, hh)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+const soft = gradient((g, w) => {
+  const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2)
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.4, 'rgba(255,255,255,.42)'); r.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = r
+  g.fillRect(0, 0, w, w)
+})
+const beam = gradient((g, w, hh) => {
+  for (let y = 0; y < hh; y++) {
+    const half = w * (.27 + .2 * y / hh), x = g.createLinearGradient(w / 2 - half, 0, w / 2 + half, 0), a = .55 * (1 - y / hh) ** 1.3
+    x.addColorStop(0, 'rgba(255,248,220,0)'); x.addColorStop(.2, `rgba(255,248,220,${a})`); x.addColorStop(.8, `rgba(255,248,220,${a})`); x.addColorStop(1, 'rgba(255,248,220,0)')
+    g.fillStyle = x
+    g.fillRect(0, y, w, 1)
+  }
+})
+const glow = (map, w, hh, color = '#fff') => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), new THREE.MeshBasicMaterial({ map, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+  scene.add(m)
+  return m
+}
+const cone = glow(beam, 2.5, 1.9), pool = glow(soft, 3.6, 2.4, '#fff3cf'), halo = glow(soft, 1.9, 1.7), spill = glow(soft, 1.5, 1)
+cone.position.set(.16, 1, -.2)
+pool.rotation.x = spill.rotation.x = -Math.PI / 2
+pool.position.set(.1, .004, .1)
+halo.position.set(DESK.x - .06, .68, DESK.z + .2)
+spill.position.set(DESK.x - .28, .005, .5)
+
+// ---- Shadows ----
+// The outline of each model, flattened onto the floor away from the lamp. The stencil makes
+// overlapping parts darken the floor only once.
+const LAMP = new THREE.Vector3(-.34, 1, .42)
+const shade = new THREE.MeshBasicMaterial({
+  color: '#2b1524', transparent: true, opacity: .3, depthWrite: false, side: THREE.DoubleSide,
+  stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
+})
+shade.onBeforeCompile = s => {
+  s.uniforms.lamp = { value: LAMP }
+  s.vertexShader = 'uniform vec3 lamp; varying float tall;\n' + s.vertexShader.replace('#include <project_vertex>', `
+    vec4 flat_ = modelMatrix * vec4(transformed, 1.);
+    tall = flat_.y;
+    flat_.xyz -= lamp * (flat_.y / lamp.y);
+    flat_.y = .007;
+    vec4 mvPosition = viewMatrix * flat_;
+    gl_Position = projectionMatrix * mvPosition;`)
+  // the lamp itself and its wires cast nothing
+  s.fragmentShader = 'varying float tall;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', 'if (tall > 1.75) discard;')
+}
+function castShadow(root) {
+  const lines = []
+  root.traverse(o => { if (o.isMesh && o.material.name === 'line') lines.push(o) })
+  for (const o of lines) {
+    const s = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, shade) : new THREE.Mesh(o.geometry, shade)
+    if (o.isSkinnedMesh) s.bind(o.skeleton, o.bindMatrix)
+    s.position.copy(o.position); s.quaternion.copy(o.quaternion); s.scale.copy(o.scale)
+    s.frustumCulled = false
+    o.parent.add(s)
+  }
+}
+
+// ---- Effects: every one is a small picture that flies, grows and fades ----
+const ink = '#1a100d', fx = []
+const art = {
+  ring: gradient((g, w) => {
+    for (const [width, color] of [[15, ink], [8, '#fff6c9']]) {
+      g.lineWidth = width; g.strokeStyle = color; g.lineCap = 'round'
+      for (const a of [-.95, .62, 2.2, 3.75]) { g.beginPath(); g.arc(w / 2, w / 2, w * .4, a, a + .95); g.stroke() }
+    }
+  }),
+  star: gradient((g, w) => {
+    g.translate(w / 2, w / 2)
+    g.beginPath()
+    for (let i = 0; i < 20; i++) { const r = w * (i % 2 ? .22 : .46 - .08 * (i % 3)), a = i / 20 * Math.PI * 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r) }
+    g.closePath()
+    g.lineWidth = 12; g.lineJoin = 'round'; g.strokeStyle = ink; g.stroke(); g.fillStyle = '#ffd94a'; g.fill()
+  }),
+  puff: gradient((g, w) => {
+    for (const [grow, color] of [[10, ink], [0, '#f4ead2']]) {
+      g.fillStyle = color
+      for (const [x, y, r] of [[.34, .58, .2], [.5, .42, .24], [.67, .56, .2], [.5, .65, .2]]) { g.beginPath(); g.arc(x * w, y * w, r * w + grow, 0, 7); g.fill() }
+    }
+  }),
+  dot: gradient((g, w) => { g.fillStyle = '#fff'; g.fillRect(w * .2, w * .32, w * .6, w * .36) }, 32, 32),
+}
+const word = (txt, color, size) => gradient((g, w, hh) => {
+  g.font = `${size}px Chango, sans-serif`
+  g.textAlign = 'center'; g.textBaseline = 'middle'
+  g.lineJoin = 'round'; g.lineWidth = size * .24; g.strokeStyle = ink
+  g.strokeText(txt, w / 2, hh / 2)
+  g.fillStyle = color
+  g.fillText(txt, w / 2, hh / 2)
+}, 512, 256)
+const spawn = (map, at, o) => {
+  if (fx.length > 140 || (calm && !o.front)) return
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: o.color || '#fff', transparent: true, depthTest: !o.front, depthWrite: false, rotation: o.spin0 || 0 }))
+  s.position.copy(at)
+  s.renderOrder = 5
+  s.scale.setScalar(.001)
+  scene.add(s)
+  fx.push({ s, age: 0, life: 1, from: .1, to: .3, wide: 1, move: [0, 0, 0], fall: 0, spin: 0, ...o })
+}
+function moveEffects(dt) {
+  for (let i = fx.length; i--;) {
+    const f = fx[i], k = (f.age += dt) / f.life
+    if (k >= 1) { scene.remove(f.s); f.s.material.dispose(); fx.splice(i, 1); continue }
+    const size = mix(f.from, f.to, 1 - (1 - k) ** 3)
+    f.s.scale.set(size * f.wide, size, 1)
+    f.move[1] -= f.fall * dt
+    f.s.position.x += f.move[0] * dt; f.s.position.y = Math.max(.02, f.s.position.y + f.move[1] * dt); f.s.position.z += f.move[2] * dt
+    f.s.material.rotation += f.spin * dt
+    f.s.material.opacity = k < .6 ? 1 : (1 - k) / .4
+  }
+}
+const spot = new THREE.Vector3(), rnd = (a, b) => a + Math.random() * (b - a)
+const at = (c, bone, x = 0, y = 0, z = 0) => { c.group.getObjectByName(bone).getWorldPosition(spot); return spot.set(spot.x + x, spot.y + y, spot.z + z) }
+let words = null, beatBefore = -1, clipBefore = '', timeBefore = 0, jolt = 0
+document.fonts.load('80px Chango').catch(() => {}).then(() => {
+  words = { klang: ['KLANG!', 'TANG!', 'PAK!'].map((w, i) => word(w, ['#ffd94a', '#ff8a5c', '#9be38a'][i], 96)), z: word('Z', '#dff0ff', 150), sigh: word('haaay...', '#f4ead2', 84) }
+})
+// Things that happen at certain moments of a clip
+function cues(c) {
+  const name = c.now.getClip().name, t = c.now.time, before = name === clipBefore && t >= timeBefore ? timeBefore : -.001
+  const passed = m => before < m && t >= m
+  if (name === 'wait_tired' && passed(1.3)) playSound('snore')
+  if (name === 'check_failed' && passed(.9)) playSound('sigh')
+  if (name === 'wait_tired' && words) for (const m of [1.3, 2.1, 2.9]) if (passed(m)) spawn(words.z, at(c, 'head', -.12, .62, .1), { life: 2.1, from: .1, to: .3, wide: 2, move: [-.12, .24, 0], spin: .25, spin0: -.2 })
+  if (name === 'check_failed' && words) {
+    if (passed(1.1)) spawn(words.sigh, at(c, 'head', .3, .5, .3), { life: 1.9, from: .1, to: .24, wide: 2, move: [.1, .12, 0], front: true })
+    for (const m of [1, 1.18, 1.36]) if (passed(m)) spawn(art.puff, at(c, 'scream', .1, 0, .12), { life: 1, from: .04, to: .2, move: [.32, -.08, .1] })
+  }
+  if (name === 'celebrate') {
+    if (passed(1.0)) playSound('scream', () => meow(1.5, 1.25, .55))
+    if (passed(1.14)) {
+      jolt = 1
+      for (let i = 0; i < 8; i++) spawn(art.puff, spot.set(CAT + rnd(-.2, .2), .06, rnd(0, .3)), { life: .8, from: .06, to: .24, move: [(i - 3.5) * .22, .12, rnd(0, .3)] })
+      for (let i = 0; i < 60; i++) spawn(art.dot, spot.set(rnd(-1.5, 1.5), rnd(1.7, 2.5), rnd(-.5, .7)), { life: rnd(2.2, 4), from: .05, to: .05, color: ['#f2c230', '#4fa968', '#e0654a', '#8fc7da', '#fff'][i % 5], move: [rnd(-.2, .2), rnd(-.5, -.2), 0], fall: .12, spin: rnd(-7, 7), spin0: rnd(0, 6) })
+    }
+  }
+  const beat = name === 'celebrate_loop' ? Math.floor(t * 4) : -1
+  if (beat >= 0 && beat !== beatBefore) {
+    jolt = .55
+    playSound('clang', clang)
+    at(c, 'pot', -.1, .03, .12)
+    spawn(art.star, spot, { life: .2, from: .12, to: .3, spin0: rnd(0, 6), front: true })
+    spawn(art.ring, spot.set(spot.x, spot.y, -.35), { life: .9, from: .5, to: 2.3, spin0: rnd(0, 6) })
+    if (beat % 2 === 0) spawn(art.ring, spot.set(spot.x, spot.y + .35, -.35), { life: .8, from: .6, to: 1.7, spin0: rnd(0, 6), color: '#ffb7a0' })
+    if (words && beat % 2) spawn(words.klang[Math.floor(Math.random() * 3)], at(c, 'pot', beat % 4 === 1 ? -.52 : .46, rnd(.05, .25), .35), { life: .95, from: .16, to: .46, wide: 2, move: [beat % 4 === 1 ? -.2 : .2, .4, 0], spin0: rnd(-.3, .3), front: true })
+  }
+  beatBefore = beat; clipBefore = name; timeBefore = t
+}
+
+// ---- What the CRT shows ----
+const pic = Object.assign(document.createElement('canvas'), { width: 512, height: 384 }), g2 = pic.getContext('2d')
+const texture = new THREE.CanvasTexture(pic)
+texture.colorSpace = THREE.SRGBColorSpace
+texture.flipY = false
+function text(words, y, size, color) {
+  g2.fillStyle = color
+  g2.font = `800 ${size}px Nunito, sans-serif`
+  g2.fillText(words, 256, y)
+}
+const screens = {
+  buffering(t) {
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * Math.PI * 2, on = ((t * 10 - i) % 10 + 10) % 10 / 10
+      g2.fillStyle = `rgba(190,240,205,${.15 + .85 * on ** 2})`
+      g2.beginPath()
+      g2.arc(256 + Math.cos(a) * 62, 165 + Math.sin(a) * 62, 12, 0, 7)
+      g2.fill()
+    }
+    text('Loading ISMIS' + '.'.repeat(t * 2 % 4), 300, 36, '#bef0cd')
+  },
+  error() {
+    text('503', 175, 130, '#ff9d8a')
+    text('ISMIS is still down', 245, 36, '#ffd9cf')
+    text('Try again, I guess', 300, 28, '#c99f95')
+  },
+  up(t) {
+    g2.fillStyle = t * 2 % 1 < .5 ? '#2f8350' : '#3da866'
+    g2.fillRect(0, 0, 512, 384)
+    text("IT'S UP", 200, 118, '#fff')
+    text('GO GO GO', 280, 54, '#eaffc2')
+  },
+}
+let screen = 'buffering', screenMesh = null
+function draw(t) {
+  g2.fillStyle = '#16241f'
+  g2.fillRect(0, 0, 512, 384)
+  g2.textAlign = 'center'
+  screens[screen](t)
+  g2.fillStyle = 'rgba(0,0,0,.13)'
+  for (let y = 0; y < 384; y += 6) g2.fillRect(0, y, 512, 2)
+  const roll = t * 70 % 520 - 130, shine = g2.createLinearGradient(0, roll, 0, roll + 130)
+  shine.addColorStop(0, 'rgba(255,255,255,0)'); shine.addColorStop(.9, 'rgba(255,255,255,.1)'); shine.addColorStop(1, 'rgba(255,255,255,0)')
+  g2.fillStyle = shine
+  g2.fillRect(0, roll, 512, 130)
+  const edge = g2.createRadialGradient(256, 192, 150, 256, 192, 330)
+  edge.addColorStop(0, 'rgba(0,0,0,0)'); edge.addColorStop(1, 'rgba(0,0,0,.55)')
+  g2.fillStyle = edge
+  g2.fillRect(0, 0, 512, 384)
+  texture.needsUpdate = true
+}
+
+// ---- Queue sign, clock, fan and sky ----
+const board = Object.assign(document.createElement('canvas'), { width: 512, height: 198 }), g3 = board.getContext('2d')
+const boardTexture = new THREE.CanvasTexture(board)
+boardTexture.colorSpace = THREE.SRGBColorSpace
+boardTexture.flipY = false
+function queue(up) {
+  g3.fillStyle = '#1c1412'
+  g3.fillRect(0, 0, 512, 198)
+  g3.textAlign = 'center'
+  g3.fillStyle = '#f3e3c0'
+  g3.font = '800 34px Nunito, sans-serif'
+  g3.fillText(up ? 'NOW SERVING' : 'NOW SERVING', 256, 44)
+  g3.fillStyle = up ? '#7dff9c' : '#ff6a4d'
+  g3.font = "700 92px 'Spline Sans Mono', monospace"
+  g3.fillText(up ? 'ALL!!' : '0001', 256, 130)
+  g3.fillStyle = '#f3e3c0'
+  g3.font = '800 27px Nunito, sans-serif'
+  g3.fillText(up ? 'please do not run' : 'Your number: 4812', 256, 178)
+  boardTexture.needsUpdate = true
+}
+const target = new THREE.Color(), lit = new THREE.Color()
+function liveRoom(t, dt) {
+  const to = times[hour], k = calm ? 1 : 1 - Math.exp(-dt * 1.6)
+  light.sky.lerp(target.set(to.sky), k)
+  light.tint = light.tint.map((v, i) => mix(v, to.tint[i], k))
+  light.lamp = mix(light.lamp, to.lamp, k)
+  light.bad = mix(light.bad, to.bad, k)
+  light.minutes = mix(light.minutes, light.goal, calm ? 1 : 1 - Math.exp(-dt * 2.2))
+  light.level = mix(light.level, flicker(t), calm ? 1 : 1 - Math.exp(-dt * 45))
+  const on = 1 - light.lamp + light.lamp * light.level, dark = light.lamp * 1.25
+  for (const m of tinted) m.material.color.setRGB(m.color.r * light.tint[0] * on, m.color.g * light.tint[1] * on, m.color.b * light.tint[2] * on)
+  cone.material.opacity = (.1 + .42 * light.lamp) * light.level
+  pool.material.opacity = (.06 + .24 * light.lamp) * light.level
+  const c = { buffering: '#8fe6b4', error: '#ff8c74', up: '#6dff9a' }[screen]
+  halo.material.color.set(c)
+  spill.material.color.set(c)
+  halo.material.opacity = .08 + .34 * dark * (1.5 - light.level * .5)
+  spill.material.opacity = .05 + .3 * dark * (1.5 - light.level * .5)
+  halo.quaternion.copy(camera.quaternion)
+  shade.opacity = .14 + .22 * light.level
+  if (!room.sky) return
+  room.sky.material.color.copy(light.sky)
+  for (const n of ['tube_0', 'tube_1']) room[n].material.color.set('#fffdf0').multiplyScalar(n === 'tube_1' ? .25 + .75 * light.level : Math.max(light.level, .7))
+  room.hand_minute.rotation.z = -light.minutes / 60 * Math.PI * 2
+  room.hand_hour.rotation.z = -light.minutes / 720 * Math.PI * 2
+  if (!calm) for (const n of ['blades', 'blades_line']) room[n].rotation.z -= dt * 11
+}
+
+// ---- Check log in the terminal ----
+const wall = document.getElementById('log'), from = document.getElementById('from')
+let real = null, next = 0, minute = 0
+function line(r) {
+  const ms = ['dns', 'tcp', 'tls', 'http'].filter(k => r[k + '_ms']).map(k => `${k} ${r[k + '_ms']}`).join('  ')
+  const d = document.createElement('div'), status = document.createElement('b')
+  d.className = ['UP', 'DOWN'].includes(r.status) ? r.status : ''
+  status.textContent = r.status.padEnd(7)
+  d.append(r.time + '  ', status, `  ${(r.stage ? `[${r.stage}] ` : '') + r.detail}${ms && `  ${ms} ms`}`)
+  return d
+}
+function add(r, slide = !calm) {
+  const atEnd = wall.scrollHeight - wall.scrollTop - wall.clientHeight < 40, d = line(r)
+  wall.append(d)
+  while (wall.children.length > 200) wall.firstChild.remove()
+  if (slide) d.animate([{ opacity: 0, transform: 'translateX(-8px)' }, { opacity: 1, transform: 'none' }], 250)
+  if (atEnd || !slide) wall.scrollTop = wall.scrollHeight
+}
+// Made-up checks that follow whatever the cat is doing
+function sample() {
+  const at = new Date(Date.UTC(2027, 0, 4, 8, minute++)), n = k => String(k + Math.floor(Math.random() * k))
+  const r = { time: at.toISOString().slice(0, 19).replace('T', ' '), dns_ms: n(6), tcp_ms: n(18) }
+  if (screen === 'up') return { ...r, status: 'UP', stage: '', detail: 'HTTP 200', tls_ms: n(40), http_ms: n(400) }
+  if (screen === 'error') return { ...r, status: 'DOWN', stage: 'http', detail: 'HTTP 503', tls_ms: n(40), http_ms: n(2500) }
+  return { ...r, status: 'DOWN', stage: 'tcp', detail: 'timed out', tcp_ms: '20000' }
+}
+function tick() {
+  if (!real) return add(sample())
+  if (next < real.length) add(real[next++])
+  else if (next++ > real.length + 5) fill()     // rest on the newest check, then replay
+}
+function fill() {
+  wall.replaceChildren()
+  if (!real) for (let i = 0; i < 24; i++) add(sample(), false)
+  else {
+    next = calm ? real.length : Math.min(24, Math.max(1, real.length - 60))
+    for (const r of real.slice(Math.max(0, next - 200), next)) add(r, false)
+  }
+}
+function parse(csv) {
+  const rows = [[]]
+  let cell = '', quoted = false
+  csv = csv.replace(/^\uFEFF/, '')
+  for (let i = 0; i < csv.length; i++) {
+    const c = csv[i]
+    if (quoted) {
+      if (c !== '"') cell += c
+      else if (csv[i + 1] === '"') { cell += c; i++ }
+      else quoted = false
+    } else if (c === '"') quoted = true
+    else if (c === ',' || c === '\n') {
+      rows.at(-1).push(cell)
+      cell = ''
+      if (c === '\n') rows.push([])
+    } else if (c !== '\r') cell += c
+  }
+  if (cell || rows.at(-1).length) rows.at(-1).push(cell)
+  const [head, ...body] = rows
+  if (!['time', 'status', 'stage', 'detail'].every(k => head.includes(k))) throw Error('columns')
+  return body.filter(r => r.length === head.length).map(r => Object.fromEntries(head.map((k, i) => [k, r[i]])))
+}
+document.getElementById('csv').onchange = async e => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    const rows = parse(await file.text())
+    if (!rows.length) throw Error('empty')
+    real = rows.slice(-500)
+    from.textContent = `Your last ${real.length} real check${real.length > 1 ? 's' : ''}`
+    fill()
+  } catch { from.textContent = 'That is not an ismis_audit.csv with checks in it.' }
+}
+
+// The terminal grows out of the CRT on hover or focus, and toggles on tap
+const term = document.getElementById('term'), peek = document.getElementById('peek')
+let crt = null, pinned = false, closing = 0, opened = 0
+const bar = document.getElementById('bar'), tab = document.getElementById('tab')
+function mode(web) {       // the same window shows either the site or the log
+  term.classList.toggle('web', web)
+  bar.textContent = web ? 'ismis.usc.edu.ph (picture)' : 'checker@wait:~$ tail -f ismis_audit.csv'
+  tab.textContent = web ? 'Check log' : 'Preview'
+  tab.hidden = screen !== 'up'
+  term.setAttribute('aria-label', web ? 'Picture of the ISMIS website' : 'ISMIS check log')
+}
+tab.onclick = () => { mode(!term.classList.contains('web')); place(); wall.scrollTop = wall.scrollHeight }
+{
+  // Stand-in for the checker's screenshot. Kept abstract so nobody mistakes it for ISMIS.
+  const c = document.getElementById('shotpic'), g = c.getContext('2d')
+  g.fillStyle = '#e9ede9'; g.fillRect(0, 0, 960, 540)
+  g.strokeStyle = '#b9c5bd'; g.lineWidth = 4; g.setLineDash([16, 12]); g.strokeRect(40, 40, 880, 460)
+  g.textAlign = 'center'; g.fillStyle = '#3c5147'
+  g.font = '800 52px Nunito, sans-serif'; g.fillText('The real ISMIS page shows up here', 480, 250)
+  g.font = '600 32px Nunito, sans-serif'; g.fillText('as a picture the checker takes every minute', 480, 308)
+}
+function open(on, pin = false) {
+  clearTimeout(closing)
+  pinned = on && (pin || pinned)
+  if (term.classList.contains('open') === on) return
+  if (on) mode(screen === 'up')
+  place()
+  term.classList.toggle('open', on)
+  term.inert = !on
+  peek.setAttribute('aria-expanded', on)
+  if (!on) return
+  opened = performance.now()
+  wall.scrollTop = wall.scrollHeight
+  if (!calm) [...wall.children].slice(-14).forEach((d, i) => d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: 160 + i * 35, fill: 'backwards' }))
+}
+function place() {     // where the CRT is on screen right now
+  if (!screenMesh) return
+  const box = new THREE.Box3().setFromObject(screenMesh).expandByScalar(.05), xs = [], ys = []
+  for (let i = 0; i < 8; i++) {
+    const p = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera)
+    xs.push((p.x + 1) / 2 * innerWidth)
+    ys.push((1 - p.y) / 2 * innerHeight)
+  }
+  crt = { l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) }
+  Object.assign(peek.style, { left: crt.l + 'px', top: crt.t + 'px', width: crt.r - crt.l + 'px', height: crt.b - crt.t + 'px' })
+  const w = term.offsetWidth, t = term.offsetHeight, x = (crt.l + crt.r) / 2, y = (crt.t + crt.b) / 2
+  const left = Math.max(12, Math.min(innerWidth - w - 12, innerWidth > 700 ? crt.l - 60 : x - w / 2)), top = Math.max(12, Math.min(innerHeight - t - 12, crt.t - t - 14))
+  Object.assign(term.style, { left: left + 'px', top: top + 'px', transformOrigin: `${x - left}px ${y - top}px` })
+}
+const onCrt = e => crt && e.target === renderer.domElement && e.clientX > crt.l && e.clientX < crt.r && e.clientY > crt.t && e.clientY < crt.b
+let down = null
+addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || e.buttons) return
+  const over = onCrt(e)
+  renderer.domElement.style.cursor = over ? 'pointer' : ''
+  if (over || term.contains(e.target)) { clearTimeout(closing); closing = 0; open(true) }
+  else if (!pinned && !closing && term.classList.contains('open')) closing = setTimeout(() => { closing = 0; open(false) }, 280)
+})
+addEventListener('pointerdown', e => {
+  down = { x: e.clientX, y: e.clientY, crt: onCrt(e) }
+  if (term.contains(e.target)) pinned = true
+}, true)
+addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8 || term.contains(e.target)) return
+  if (down.crt) open(e.pointerType === 'mouse' || !term.classList.contains('open'), true)
+  else open(false)
+}, true)
+// the tap that opens the terminal must not also press something inside it
+term.addEventListener('click', e => { if (performance.now() - opened < 400) e.preventDefault() }, true)
+addEventListener('keydown', e => { if (e.key === 'Escape') open(false) })
+peek.onclick = () => open(!term.classList.contains('open'), true)
+
+// ---- Cats ----
+const cats = { Him: { file: 'character.glb' }, Her: { file: 'character_girl.glb' } }
+// Each button: the clip, the clip that follows it, the screen, the light and the clock
+const moves = {
+  'Blank stare': ['idle_stare', null, 'buffering', 'afternoon', 16 * 60 + 58],
+  'Press START': ['turn_to_monitor', 'wait', 'buffering', 'afternoon', 17 * 60],
+  '20 minutes in': ['wait_tired', null, 'buffering', 'sunset', 17 * 60 + 20],
+  '2 hours in': ['wait_unhinged', null, 'error', 'night', 19 * 60],
+  'Still down': ['check_failed', 'wait', 'error', 'night', 21 * 60 + 47],
+  'ISMIS is up!': ['celebrate', 'celebrate_loop', 'up', 'sunrise', 30 * 60],
+}
+let who = 'Him', move = 'Blank stare', after = null
+function clip(name, once, fade) {
+  for (const c of Object.values(cats)) {
+    const next = c.clips[name], prev = c.now
+    next.reset()
+    next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat)
+    next.clampWhenFinished = once
+    if (prev && prev !== next) fade ? next.crossFadeFrom(prev, fade) : prev.stop()
+    next.play()
+    c.now = next
+  }
+}
+function play(name) {
+  const [first, then, show, when, clock] = moves[move = name]
+  after = then
+  screen = show
+  ctx()
+  if (term.classList.contains('open')) mode(show === 'up')
+  hour = when
+  light.goal = clock
+  queue(show === 'up')
+  if (!real && window.loaded) add(sample())
+  clip(first, !!then, first === 'celebrate' ? .08 : .35)
+  press()
+}
+function press() {
+  for (const [name, c] of Object.entries(cats)) c.group.visible = name === who
+  for (const b of document.querySelectorAll('#move button, #who button')) b.setAttribute('aria-pressed', b.textContent === who || b.textContent === move)
+}
+function button(id, name, act) {
+  const b = document.createElement('button')
+  b.textContent = name
+  b.disabled = true
+  b.onclick = act
+  document.getElementById(id).append(b)
+}
+for (const name in moves) button('move', name, () => play(name))
+for (const name in cats) button('who', name, () => { who = name; react = null; press() })
+
+// ---- Sounds, all made in code ----
+let audio = null, sound = true
+const ctx = (wake = true) => { audio ??= new AudioContext(); if (wake && audio.state === 'suspended') audio.resume(); return audio }
+const quiet = () => !sound || !audio || talk.on
+function tone(type, freqs, length, volume, filter) {
+  const a = audio, o = a.createOscillator(), g = a.createGain(), t = a.currentTime
+  o.type = type
+  freqs.forEach(([when, f], i) => i ? o.frequency.exponentialRampToValueAtTime(f, t + when * length) : o.frequency.setValueAtTime(f, t))
+  g.gain.setValueAtTime(.0001, t)
+  g.gain.exponentialRampToValueAtTime(volume, t + Math.min(.04, length * .2))
+  g.gain.exponentialRampToValueAtTime(.0001, t + length)
+  let out = o
+  if (filter) {
+    const f = a.createBiquadFilter()
+    f.type = 'bandpass'; f.Q.value = 2.2
+    filter.forEach(([when, v], i) => i ? f.frequency.exponentialRampToValueAtTime(v, t + when * length) : f.frequency.setValueAtTime(v, t))
+    out = o.connect(f)
+  }
+  out.connect(g).connect(a.destination)
+  o.start(t); o.stop(t + length + .02)
+}
+// Files uploaded in the admin page replace the built-in sounds. Without any, or outside the
+// real site, the built-in ones play.
+const files = {}
+async function loadSounds() {
+  let index = {}
+  try {
+    const r = await fetch('sounds/sounds.json', { cache: 'no-cache' })
+    if (r.ok) index = await r.json()
+  } catch { return }
+  for (const [slot, s] of Object.entries(index)) {
+    if (!/^[a-z]+-[0-9a-f]+\.(mp3|wav|ogg|m4a)$/.test(s?.file)) continue
+    fetch('sounds/' + s.file).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => ctx(false).decodeAudioData(b))
+      .then(buffer => { files[slot] = { buffer, volume: Math.min(1, Math.max(0, +s.volume || 0)) } }).catch(() => {})
+  }
+}
+// Play the uploaded file for a slot, or else the built-in sound
+function playSound(slot, builtIn) {
+  if (quiet()) return
+  const f = files[slot]
+  if (!f) return builtIn?.()
+  const s = audio.createBufferSource(), g = audio.createGain()
+  s.buffer = f.buffer
+  g.gain.value = f.volume
+  s.connect(g).connect(audio.destination)
+  s.start()
+}
+const voice = () => who === 'Her' ? 1.28 : 1
+function meow(length = .55, pitch = 1, volume = .5) {
+  if (quiet()) return
+  const p = pitch * voice()
+  tone('sawtooth', [[0, 430 * p], [.3, 760 * p], [1, 380 * p]], length, volume, [[0, 700], [.35, 1900], [1, 600]])
+}
+function clang() {
+  if (quiet()) return
+  const b = rnd(.94, 1.06)
+  for (const [f, l, v] of [[523, .5, .09], [1187, .38, .08], [1913, .28, .06], [2741, .2, .05]]) tone('square', [[0, f * b], [1, f * b * .995]], l, v * .55)
+}
+
+// ---- Poking the cat ----
+const pokes = {
+  head: { life: 1.5, say: 'prrr...', color: '#ffc9d6', noise: () => { if (!quiet()) for (let i = 0; i < 9; i++) setTimeout(() => quiet() || tone('triangle', [[0, 62], [1, 50]], .11, .3), i * 130) } },
+  ear: { life: .7, say: '?!', color: '#dff0ff', noise: () => meow(.2, 1.35, .3) },
+  belly: { life: 1.1, say: 'boing', color: '#ffe08a', noise: () => quiet() || tone('sine', [[0, 150], [.25, 420], [.5, 190], [1, 260]], .42, .3) },
+  tail: { life: 1, say: 'MROW!!', color: '#ff8a5c', noise: () => meow(.5, 1.55, .6) },
+  feet: { life: .8, say: 'hey', color: '#f4ead2', noise: () => meow(.28, .8, .4) },
+  enough: { life: 2, say: 'STOP.', color: '#ff6a4d', noise: () => meow(1.1, .62, .6) },
+}
+let react = null, patience = []
+const seen = new THREE.Vector3(), edge = new THREE.Vector3()
+function partAt(x, y) {
+  let best = null, least = 1
+  const c = cats[who], test = (part, bone, up, radius) => {
+    at(c, bone, 0, up)
+    edge.copy(spot).addScaledVector(camera.up, radius).project(camera)
+    seen.copy(spot).project(camera)
+    const r = Math.abs(edge.y - seen.y) * innerHeight / 2
+    const d = Math.hypot((seen.x + 1) / 2 * innerWidth - x, (1 - seen.y) / 2 * innerHeight - y) / r
+    if (d < least) { least = d; best = part }
+  }
+  test('head', 'head', .27, .3)
+  test('ear', 'ear_left', .1, .1); test('ear', 'ear_right', .1, .1)
+  test('belly', 'belly', .03, .31)
+  for (const t of ['tail_2', 'tail_3', 'tail_4']) test('tail', t, .05, .1)
+  test('feet', 'leg_left', -.2, .13); test('feet', 'leg_right', -.2, .13)
+  return best
+}
+function poke(part) {
+  const now = performance.now()
+  patience = [...patience.filter(t => now - t < 3500), now]
+  if (patience.length > 4) { part = 'enough'; patience = [] }
+  const p = pokes[part]
+  react = { part, age: 0, ...p }
+  ctx()
+  playSound(part, p.noise)
+  if (words) spawn(p.art ??= word(p.say, p.color, 84), at(cats[who], 'head', rnd(.2, .34), rnd(.4, .55), .3), { life: 1.3, from: .12, to: .36, wide: 2, move: [.05, .2, 0], spin0: rnd(-.15, .15), front: true })
+}
+addEventListener('pointerup', e => {
+  if (!down || down.crt || e.target !== renderer.domElement || !cats[who].group) return
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return
+  const part = partAt(e.clientX, e.clientY)
+  if (part) poke(part)
+})
+const gaze = { x: 0, y: 0, tx: 0, ty: 0 }
+addEventListener('pointermove', e => {
+  if (!cats[who].group) return
+  at(cats[who], 'head', 0, .25)
+  seen.copy(spot).project(camera)
+  const dx = e.clientX - (seen.x + 1) / 2 * innerWidth, dy = e.clientY - (1 - seen.y) / 2 * innerHeight, d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 220)
+  gaze.tx = dx / d * k; gaze.ty = -dy / d * k
+  if (e.pointerType === 'mouse' && !e.buttons && e.target === renderer.domElement && !onCrt(e) && partAt(e.clientX, e.clientY)) renderer.domElement.style.cursor = 'pointer'
+})
+
+// ---- Talking: it listens, waits for you to finish, then says it back in a cat voice ----
+// The recording only ever lives in this page's memory and is dropped after playback.
+const talk = { on: false, state: 'off', chunks: [], size: 0, lead: [], calm: 0, floor: .004, level: 0 }
+const talkButton = document.getElementById('talk'), hint = note
+const tell = t => { hint.textContent = t }
+async function startTalking() {
+  ctx()
+  let stream
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(Error(), { name: 'Missing' })
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+  } catch (e) {
+    tell(e.name === 'NotFoundError' ? 'No microphone found on this device.' : 'The microphone is not available. If you just allowed it, press the button again.')
+    return
+  }
+  const source = audio.createMediaStreamSource(stream), tap = audio.createScriptProcessor(2048, 1, 1), mute = audio.createGain()
+  mute.gain.value = 0
+  source.connect(tap).connect(mute).connect(audio.destination)
+  Object.assign(talk, { on: true, stream, source, tap, state: 'listening', chunks: [], lead: [], size: 0, calm: 0, floor: .004 })
+  tap.onaudioprocess = e => hear(new Float32Array(e.inputBuffer.getChannelData(0)))
+  stream.getTracks()[0].onended = stopTalking
+  talkButton.classList.add('live')
+  talkButton.textContent = 'Listening, press to stop'
+  talkButton.setAttribute('aria-pressed', true)
+  tell('Say something. Your voice stays on this device.')
+}
+function stopTalking() {
+  if (!talk.on) return
+  talk.on = false
+  talk.state = 'off'
+  talk.tap.onaudioprocess = null
+  talk.source.disconnect(); talk.tap.disconnect()
+  talk.stream.getTracks().forEach(t => t.stop())
+  try { talk.playing?.stop() } catch {}
+  talk.chunks = []; talk.lead = []; talk.level = 0
+  talkButton.classList.remove('live')
+  talkButton.textContent = 'Talk to the cat'
+  talkButton.setAttribute('aria-pressed', false)
+  tell('Point at the computer, poke the cat, or talk to it.')
+}
+function hear(block) {
+  if (talk.state !== 'listening' && talk.state !== 'hearing') return
+  const loud = Math.sqrt(block.reduce((s, v) => s + v * v, 0) / block.length), seconds = block.length / audio.sampleRate
+  if (talk.state === 'listening') {
+    talk.lead = [...talk.lead, block].slice(-6)      // keep the start of the first word
+    if (loud > Math.max(.014, talk.floor * 3.2)) { talk.state = 'hearing'; talk.chunks = talk.lead; talk.lead = []; talk.size = 0; talk.calm = 0 }
+    else talk.floor = mix(talk.floor, loud, .05)
+    return
+  }
+  talk.chunks.push(block)
+  talk.size += seconds
+  talk.calm = loud > Math.max(.011, talk.floor * 2.2) ? 0 : talk.calm + seconds
+  if (talk.calm > .65 || talk.size > 9) repeat()
+}
+function repeat() {
+  const spoken = talk.size - talk.calm, total = talk.chunks.reduce((n, c) => n + c.length, 0)
+  if (spoken < .12) { talk.state = 'listening'; talk.chunks = []; return }
+  const buffer = audio.createBuffer(1, total, audio.sampleRate), data = buffer.getChannelData(0)
+  let i = 0, peak = .01
+  for (const c of talk.chunks) { data.set(c, i); i += c.length }
+  for (const v of data) peak = Math.max(peak, Math.abs(v))
+  talk.chunks = []
+  const s = audio.createBufferSource(), g = audio.createGain(), meter = audio.createAnalyser()
+  s.buffer = buffer
+  s.playbackRate.value = who === 'Her' ? 1.62 : 1.4
+  g.gain.value = Math.min(12, .85 / peak)
+  meter.fftSize = 512
+  s.connect(g).connect(meter).connect(audio.destination)
+  Object.assign(talk, { state: 'speaking', playing: s, meter })
+  s.onended = () => { talk.playing = talk.meter = null; setTimeout(() => { if (talk.on) talk.state = 'listening' }, 250) }
+  s.start()
+}
+talkButton.onclick = () => talk.on ? stopTalking() : startTalking()
+addEventListener('visibilitychange', () => { if (document.hidden) stopTalking() })
+document.getElementById('sound').onclick = e => {
+  sound = !sound
+  ctx()
+  e.target.textContent = sound ? 'Sound on' : 'Sound off'
+  e.target.setAttribute('aria-pressed', sound)
+}
+
+// ---- Small movements added on top of whatever clip is playing ----
+const undo = [], rad = Math.PI / 180, samples = new Float32Array(512)
+function unpose() { for (const [b, p, q, s] of undo.reverse()) { b.position.copy(p); b.quaternion.copy(q); b.scale.copy(s) } undo.length = 0 }
+function bend(c, name, { turn = 0, nod = 0, tilt = 0, x = 0, y = 0, scale }) {
+  const b = c.group.getObjectByName(name)
+  undo.push([b, b.position.clone(), b.quaternion.clone(), b.scale.clone()])
+  if (turn) b.rotateY(turn * rad)
+  if (nod) b.rotateX(nod * rad)
+  if (tilt) b.rotateZ(-tilt * rad)
+  b.position.x += x; b.position.y += y
+  if (scale) b.scale.set(...scale)
+}
+const closeEye = s => { const w = s < .5 ? 2 * Math.sqrt(s * (1 - s)) : 1; return [w / .02, s / .02, w / .02] }
+const swell = (t, l) => Math.sin(Math.PI * Math.min(1, t / l)) ** .6
+let attention = 0, mouth = 0
+function overlay(c, dt) {
+  const clipName = c.now?.getClip().name || ''
+  const away = ['turn_to_monitor', 'wait', 'wait_tired', 'check_failed'].includes(clipName)
+  // it looks at whoever is talking to it or poking it
+  const noticed = talk.on || (react && react.age < react.life)
+  attention = mix(attention, noticed ? 1 : 0, 1 - Math.exp(-dt * 7))
+  gaze.x = mix(gaze.x, gaze.tx, 1 - Math.exp(-dt * 9)); gaze.y = mix(gaze.y, gaze.ty, 1 - Math.exp(-dt * 9))
+  const facing = clipName === 'idle_stare' ? 1 : away ? attention : 0
+  for (const s of ['left', 'right']) bend(c, `pupil_${s}`, { x: gaze.x * .02 * facing, y: gaze.y * .022 * facing })
+  if (attention > .01 && away) bend(c, 'head', { turn: -52 * attention })
+  let level = 0
+  if (talk.meter) {
+    talk.meter.getFloatTimeDomainData(samples)
+    level = Math.min(1, Math.sqrt(samples.reduce((s, v) => s + v * v, 0) / 512) * 4.5)
+  }
+  mouth = mix(mouth, level, 1 - Math.exp(-dt * (level > mouth ? 40 : 22)))
+  let gape = mouth
+  if (talk.state === 'hearing' || talk.state === 'listening') {
+    const k = talk.state === 'hearing' ? 1 : .5
+    bend(c, 'head', { tilt: 11 * k * attention }); bend(c, 'ear_left', { tilt: -9 * k }); bend(c, 'ear_right', { tilt: 9 * k })
+  }
+  if (talk.state === 'speaking') bend(c, 'head', { nod: -7 * mouth, tilt: 3 * Math.sin(performance.now() / 130) * mouth })
+  if (react) {
+    const t = react.age += dt, k = t < react.life ? swell(t, react.life) : 0, wob = Math.exp(-3.5 * t) * Math.sin(t * 24)
+    if (react.part === 'head') {
+      bend(c, 'head', { nod: 8 * k, tilt: 9 * Math.sin(t * 5) * k })
+      for (const s of ['left', 'right']) bend(c, `blink_${s}`, { scale: closeEye(Math.max(.02, Math.min(1, k * 1.3))) })
+    }
+    if (react.part === 'ear') { bend(c, 'ear_left', { tilt: 26 * wob }); bend(c, 'ear_right', { tilt: -26 * wob }); bend(c, 'head', { tilt: -8 * k }) }
+    if (react.part === 'belly') bend(c, 'belly', { scale: [1 + .24 * wob, 1 - .14 * wob, 1 + .24 * wob] })
+    if (react.part === 'tail' || react.part === 'feet') {
+      const up = react.part === 'tail' ? .2 : .07
+      bend(c, 'root', { y: up * Math.sin(Math.PI * Math.min(1, t / .4)) })
+      if (react.part === 'tail') { for (let i = 0; i < 5; i++) bend(c, `tail_${i}`, { tilt: 30 * wob }); gape = Math.max(gape, k * .9) }
+    }
+    if (react.part === 'enough') { bend(c, 'head', { nod: 5 * k, tilt: 2.5 * Math.sin(t * 50) * k }); gape = Math.max(gape, t < 1.2 ? k * .7 : 0) }
+    if (['tail', 'enough'].includes(react.part)) for (const s of ['left', 'right']) bend(c, `pupil_${s}`, { scale: [1 - .5 * k, 1 - .5 * k, 1] })
+    if (t > react.life) react = null
+  }
+  if (gape > .03 && !clipName.startsWith('celebrate')) bend(c, 'scream', { scale: [(.5 + .2 * gape) * 1000, (.12 + .85 * gape) * 1000, 800] })
+}
+
+function frame() {
+  renderer.setSize(innerWidth, innerHeight)
+  camera.aspect = innerWidth / innerHeight
+  // keep the cat and desk between the title and the buttons
+  const top = document.querySelector('body > header').getBoundingClientRect().bottom, bottom = document.querySelector('nav').getBoundingClientRect().top
+  const share = Math.max(.3, (bottom - top) / innerHeight)
+  const d = Math.max(1.98 / share, 2.12 / camera.aspect) / (2 * Math.tan(camera.fov * Math.PI / 360))
+  camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - (top + bottom) / 2, innerWidth, innerHeight)
+  controls.target.set(.03, .9, 0)
+  camera.position.set(.03, .9 + d * .055, d)
+  controls.update()
+}
+addEventListener('resize', frame)
+frame()
+
+const loader = new GLTFLoader()
+const jobs = [loader.loadAsync('room.glb').then(g => {
+  for (const n of ['sky', 'tube_0', 'tube_1', 'sign', 'blades', 'blades_line', 'hand_hour', 'hand_minute']) room[n] = g.scene.getObjectByName(n)
+  room.sign.material = new THREE.MeshBasicMaterial({ map: boardTexture })
+  for (const n of ['tube_0', 'tube_1']) room[n].material = room[n].material.clone()
+  lightable(g.scene, ['sky', 'tube_0', 'tube_1', 'sign'])
+  castShadow(g.scene)
+  scene.add(g.scene)
+  queue(false)
+})]
+jobs.push(...Object.values(cats).map(async c => {
+  const g = await loader.loadAsync(c.file)
+  g.scene.traverse(o => { o.frustumCulled = false })
+  c.group = g.scene
+  c.group.position.x = CAT
+  lightable(c.group)      // before the shadow is added, or the shadow would be tinted too
+  castShadow(c.group)
+  scene.add(c.group)
+  c.mixer = new THREE.AnimationMixer(g.scene)
+  c.clips = Object.fromEntries(g.animations.map(a => [a.name, c.mixer.clipAction(a)]))
+}))
+jobs.push(loader.loadAsync('monitor.glb').then(g => {
+  g.scene.position.set(DESK.x, 0, DESK.z)
+  g.scene.rotation.y = DESK.turn
+  lightable(g.scene, ['screen'])
+  castShadow(g.scene)
+  screenMesh = g.scene.getObjectByName('screen')
+  screenMesh.material = new THREE.MeshBasicMaterial({ map: texture })
+  scene.add(g.scene)
+}))
+
+loadSounds()
+fill()
+if (!calm) setInterval(tick, 1600)
+let last = performance.now()
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(.1, (now - last) / 1000)
+  last = now
+  unpose()
+  for (const c of Object.values(cats)) c.mixer?.update(window.hold ? 0 : dt)
+  if (cats[who].now && !window.hold) overlay(cats[who], dt)
+  draw(calm ? .3 : now / 1000)
+  controls.update()
+  liveRoom(now / 1000, dt)
+  if (!window.hold && cats[who].now) cues(cats[who])
+  if (!calm && !window.hold) {
+    jolt *= Math.exp(-dt * 11)
+    stage.style.transform = jolt > .03 ? `translate(${rnd(-5, 5) * jolt}px,${rnd(-5, 5) * jolt}px)` : ''
+  }
+  moveEffects(dt)
+  place()
+  renderer.render(scene, camera)
+})
+Promise.all(jobs).then(() => {
+  cats.Him.mixer.addEventListener('finished', () => { if (after) { const next = after; after = null; clip(next, false, next === 'wait' ? .3 : 0) } })
+  for (const b of document.querySelectorAll('nav button')) b.disabled = false
+  note.textContent = 'Point at the computer, poke the cat, or talk to it.'
+  if (calm) press()
+  else play('Blank stare')
+  window.cats = cats
+  window.loaded = true
+}).catch(e => { note.textContent = 'A model did not load. Reload the page to try again.'; console.error(e) })
+</script>
+</body>
+</html>
