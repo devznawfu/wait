@@ -1252,6 +1252,21 @@ def disc(name, x, z, r, y, color, n=40):
     t = np.linspace(0, TAU, n, endpoint=False)
     return add_object(name, [(x + np.cos(a) * r, y, z + np.sin(a) * r) for a in t], [tuple(range(n))], color)
 
+def wall_clock(cx, cz, wall):
+    """Returns where its two hands turn around."""
+    pivots = {}
+    disc("clock_rim_line", cx, cz, 1.33, wall - 0.05, "line")
+    disc("clock_rim", cx, cz, 1.25, wall - 0.1, "case_dark")
+    disc("clock_face", cx, cz, 1.05, wall - 0.14, "white")
+    for k in range(12):
+        a = k * TAU / 12
+        disc(f"tick_{k}", cx + np.sin(a) * 0.87, cz + np.cos(a) * 0.87, 0.08 if k % 3 == 0 else 0.045, wall - 0.17, "line", 10)
+    for name, w, length, y in (("hand_hour", 0.07, 0.5, 0.2), ("hand_minute", 0.045, 0.78, 0.23)):
+        sheet(name, cx - w, cx + w, cz - 0.1, cz + length, wall - y, "line")
+        pivots[name] = (cx, wall - y, cz)
+    disc("clock_pin", cx, cz, 0.1, wall - 0.26, "red", 16)
+    return pivots
+
 def build_room():
     """Back wall at y = 9.6, floor at z = 0. Parts that the page animates stay separate
     objects: sky, tube_0, tube_1, blades, hand_hour, hand_minute and sign."""
@@ -1294,18 +1309,7 @@ def build_room():
         solid(f"leaf_{k}", ellipsoid((wx + 2.6 + dx, wall - 0.65, wz - 2.2 + h / 2), (0.2, 0.12, h / 2)), (wx + 1.8, wall - 1, wz - 2.4),
               (wx + 3.4, wall - 0.3, wz - 0.6), "leaf", step=0.05, tris=200, line=0.045)
 
-    # Clock
-    cx, cz = 0.9, 12.3
-    disc("clock_rim_line", cx, cz, 1.33, wall - 0.05, "line")
-    disc("clock_rim", cx, cz, 1.25, wall - 0.1, "case_dark")
-    disc("clock_face", cx, cz, 1.05, wall - 0.14, "white")
-    for k in range(12):
-        a = k * TAU / 12
-        disc(f"tick_{k}", cx + np.sin(a) * 0.87, cz + np.cos(a) * 0.87, 0.08 if k % 3 == 0 else 0.045, wall - 0.17, "line", 10)
-    for name, w, length, y in (("hand_hour", 0.07, 0.5, 0.2), ("hand_minute", 0.045, 0.78, 0.23)):
-        sheet(name, cx - w, cx + w, cz - 0.1, cz + length, wall - y, "line")
-        pivots[name] = (cx, wall - y, cz)
-    disc("clock_pin", cx, cz, 0.1, wall - 0.26, "red", 16)
+    pivots.update(wall_clock(0.9, 12.3, wall))
 
     # Queue number sign
     crate("sign_case", (6.6, wall - 0.3, 12.2), (3.1, 0.3, 1.35), "case_dark", "wood_dark", "case")
@@ -1501,17 +1505,26 @@ def build_lab():
     group(lab_pc, row + desks)
     group(lab_chair, [(x + 0.1 * (-1) ** k, z + 0.42, np.pi + 0.35 * (-1) ** k) for k, (x, z, _) in enumerate(row)] + seats)
 
+    # TV for the status, between the boards, and a clock with the visitor's own time
+    x, w = LAB["tv"]["x"] / SCALE, LAB["tv"]["width"] / SCALE / 2
+    h = w * 9 / 16
+    crate("tv_frame", (x, wall - 0.25, 14), (w + 0.2, 0.25, h + 0.2), "black", "black_side", "black_top")
+    sheet("tv", x - w, x + w, 14 - h, 14 + h, wall - 0.54, "glass", uv=True)
+    pivots = wall_clock(LAB["clock"]["x"] / SCALE, 14.2, wall)
+
     # Ceiling light, high enough to clear the boards and far enough right to clear the page title
-    x, z = 6.7, 21.5
+    x, z = LAB["lamp"]["x"] / SCALE, 21.5
     for side in (-1, 1):
         crate(f"wire_{side}", (x + side * 4, 8, z + 19), (0.035, 0.035, 19), "line", line=0)
     crate("fixture", (x, 8, z), (5.2, 0.9, 0.2), "white", "case_dark", "case_dark")
     crate("tube", (x, 8, z - 0.34), (4.8, 0.45, 0.14), "tube", line=0)
 
-    alone = {"door_sign", *(f"board_{k}" for k in range(len(LAB["boards"])))}
+    alone = {"door_sign", "tv", *pivots, *(f"board_{k}" for k in range(len(LAB["boards"])))}
     for obj in [o for o in bpy.context.collection.objects if o.type == "MESH"]:
+        pivot = Vector(pivots.get(obj.name, (0, 0, 0)))
         for v in obj.data.vertices:
-            v.co *= SCALE
+            v.co = (v.co - pivot) * SCALE
+        obj.location = pivot * SCALE
     bpy.ops.object.select_all(action="DESELECT")
     for obj in bpy.context.collection.objects:
         obj.select_set(obj.type == "MESH" and obj.name not in alone)

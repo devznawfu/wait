@@ -44,6 +44,6 @@ def check(stem):
 
 
 problems = check("character") + check("character_girl") + (
-    check_room("lab", {"lab", "board_0", "board_1", "door_sign"}) if (FOLDER / "lab.glb").exists() else ["lab.glb is missing"])
+    check_room("lab", {"lab", "board_0", "board_1", "door_sign", "tv", "hand_hour", "hand_minute"}) if (FOLDER / "lab.glb").exists() else ["lab.glb is missing"])
 print("\n".join(problems) or "ok")
 sys.exit(bool(problems))
