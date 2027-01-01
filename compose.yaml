@@ -13,16 +13,36 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Contacts the real ISMIS once a minute for as long as it runs
+  checker:
+    build: ./checker
+    restart: unless-stopped
+    init: true
+    environment:
+      ISMIS_URL: ${ISMIS_URL:-}
+    volumes:
+      - status:/data/status
+      - audit:/data/audit
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 1g
+    pids_limit: 300
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   web:
     image: nginx:stable-alpine
     restart: unless-stopped
-    depends_on: [admin]
+    depends_on: [admin, checker]
     ports:
       - "${PORT:-8080}:80"
     volumes:
       - ./web/public:/usr/share/nginx/html:ro
       - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - sounds:/data/sounds:ro
+      - status:/data/status:ro
 
 volumes:
+  status:
+  audit:
   sounds:
