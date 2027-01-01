@@ -4,21 +4,30 @@ import { LOCKED, spokenFor, TAKEN } from './lines'
 import { canStand, findPath, nearest } from './path'
 import { rooms, type Point, type Room, type Spot } from './rooms'
 
+/** How the wait is going, for a cat at the old computer */
+export type Mood = 'wait' | 'tired' | 'unhinged' | 'asleep' | 'up'
+export type Part = 'head' | 'ear' | 'belly' | 'tail' | 'feet' | 'enough'
 export type Look = { model: 'him' | 'her'; fur: string }
 export type Cat = Point & {
   id: string
   look: Look
   room: string
   facing: number
-  doing: 'stand' | 'walk' | 'use' | 'shrug'
+  doing: 'stand' | 'walk' | 'use' | 'shrug' | 'cheer'
   /** The spot it is using or walking to */
   spot: string | null
   says: { text: string; at: number } | null
   path: Point[]
   /** Held arrow keys */
   steer: Point | null
-  /** When a shrug ends */
+  /** When a shrug or a cheer ends */
   until: number
+  mood: Mood
+  /** Goes up by one for every failed check it saw */
+  sighs: number
+  poked: { part: Part; at: number } | null
+  /** When it was poked lately. It runs out of patience. */
+  pokes: number[]
 }
 export type World = { time: number; cats: Record<string, Cat> }
 export type Action =
@@ -29,11 +38,15 @@ export type Action =
   | { type: 'steer'; id: string; way: Point | null }
   | { type: 'use'; id: string; spot: string }
   | { type: 'say'; id: string; text: string }
+  | { type: 'feel'; id: string; mood: Mood; sighs: number }
+  /** ISMIS came up: get up and bang the pot, wherever it is */
+  | { type: 'cheer'; id: string }
+  | { type: 'poke'; id: string; part: Part }
   /** `jump`: arrive at once, for people who asked for less motion */
   | { type: 'tick'; dt: number; jump?: boolean }
 
 export const SPEED = 1.15
-export const SHRUG = 1.5
+export const SHRUG = 1.5, CHEER = 12
 export const empty: World = { time: 0, cats: {} }
 
 export const spotOf = (cat: Cat): Spot | undefined => rooms[cat.room]!.spots.find(s => s.id === cat.spot)
@@ -58,7 +71,7 @@ function arrive(world: World, cat: Cat): Cat {
 
 function move(world: World, cat: Cat, dt: number, jump: boolean): Cat {
   const room: Room = rooms[cat.room]!
-  if (cat.doing === 'shrug' && world.time >= cat.until) cat = { ...cat, doing: 'stand' }
+  if ((cat.doing === 'shrug' || cat.doing === 'cheer') && world.time >= cat.until) cat = { ...cat, doing: 'stand' }
   if (cat.steer) {
     const step = SPEED * dt, { x: dx, z: dz } = cat.steer
     // Slide along whatever is in the way
@@ -100,7 +113,7 @@ export function reduce(world: World, action: Action): World {
     if (!room) return world
     return put({
       id: action.id, look: action.look, room: action.room, ...room.start, facing: 0, doing: 'stand', spot: null,
-      says: null, path: [], steer: null, until: 0,
+      says: null, path: [], steer: null, until: 0, mood: 'wait', sighs: 0, poked: null, pokes: [],
     })
   }
   const cat = world.cats[action.id]
@@ -108,6 +121,15 @@ export function reduce(world: World, action: Action): World {
   const room = rooms[cat.room]!
   switch (action.type) {
     case 'dress': return put({ ...cat, look: action.look })
+    case 'feel': return cat.mood === action.mood && cat.sighs === action.sighs ? world : put({ ...cat, mood: action.mood, sighs: action.sighs })
+    case 'cheer':
+      // At the old computer it already celebrates for as long as ISMIS is up
+      if (cat.doing === 'use' && spotOf(cat)?.kind === 'watch') return world
+      return put({ ...standUp(cat), doing: 'cheer', facing: 0, until: world.time + CHEER })
+    case 'poke': {
+      const pokes = [...cat.pokes.filter(t => world.time - t < 3.5), world.time], enough = pokes.length > 4
+      return put({ ...cat, pokes: enough ? [] : pokes, poked: { part: enough ? 'enough' : action.part, at: world.time } })
+    }
     case 'say': {
       const text = action.text.trim().slice(0, 80)
       return text ? put({ ...cat, says: { text, at: world.time } }) : world

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { lines, LOCKED, mouthAt, spokenFor, TAKEN } from './lines'
 import { canStand, findPath, nearest } from './path'
 import { laboratory as lab, type Point } from './rooms'
-import { empty, reduce, SPEED, type Action, type World } from './world'
+import { CHEER, empty, reduce, SPEED, type Action, type World } from './world'
 
 const look = { model: 'him', fur: 'brown' } as const
 const run = (w: World, ...actions: Action[]) => actions.reduce(reduce, w)
@@ -116,6 +116,33 @@ describe('talking', () => {
       expect(Math.max(...Array.from({ length: 99 }, (_, i) => mouthAt(l, i / 60))), l).toBeGreaterThan(0.2)
     }
   })
+})
+
+describe('celebrating', () => {
+  it('gets up from a chair, cheers for a while, then carries on', () => {
+    let w = wait(run(empty, enter(), { type: 'use', id: 'me', spot: 'pc-2' }), 12)
+    w = run(w, { type: 'cheer', id: 'me' })
+    expect(w.cats.me).toMatchObject({ doing: 'cheer', spot: null })
+    expect(canStand(lab, w.cats.me!)).toBe(true)
+    expect(wait(w, CHEER + 0.1).cats.me!.doing).toBe('stand')
+  })
+  it('can be walked out of', () => {
+    const w = run(empty, enter(), { type: 'cheer', id: 'me' }, { type: 'walkTo', id: 'me', to: { x: 1, z: 1.5 } })
+    expect(w.cats.me!.doing).toBe('walk')
+    expect(run(empty, enter(), { type: 'cheer', id: 'me' }, { type: 'steer', id: 'me', way: { x: 1, z: 0 } }, { type: 'tick', dt: 0.1 }).cats.me!.doing).toBe('walk')
+  })
+  it('stays at the old computer', () => {
+    const w = wait(run(empty, enter(), { type: 'use', id: 'me', spot: 'crt' }), 12)
+    expect(run(w, { type: 'cheer', id: 'me' })).toBe(w)
+  })
+})
+
+it('has had enough after five quick pokes, not after five slow ones', () => {
+  const poke: Action = { type: 'poke', id: 'me', part: 'belly' }
+  const poked = (gap: number) => { let w = run(empty, enter()); for (let i = 0; i < 5; i++) w = run(w, poke, { type: 'tick', dt: gap }); return w.cats.me! }
+  expect(poked(0.5).poked!.part).toBe('enough')
+  expect(poked(0.5).pokes).toEqual([])
+  expect(poked(1).poked!.part).toBe('belly')
 })
 
 it('ignores cats, spots and rooms that do not exist', () => {
