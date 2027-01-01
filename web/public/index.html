@@ -38,20 +38,25 @@ p{margin:4px 0 0;max-width:340px}
 #source label{display:inline-block;padding:10px 0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 #csv{position:absolute;opacity:0;width:1px;height:1px}#source:has(#csv:focus-visible) label{outline:3px solid #2f5590;outline-offset:2px}
 nav{position:fixed;bottom:16px;left:0;right:0;display:grid;gap:8px;padding:0 10px;pointer-events:none}
-nav{display:flex!important;flex-wrap:wrap;justify-content:center;column-gap:22px!important}#move{flex:1 0 100%}
+nav{display:flex!important;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:22px!important}#move{flex:1 0 100%}
 @media(max-width:560px){nav button{padding:0 11px}}
-nav div{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}nav button{pointer-events:auto}
+nav div{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}nav button,nav input,nav a{pointer-events:auto}
 button{min-height:44px;padding:0 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df;color:inherit;font:800 16px Nunito,sans-serif;cursor:pointer}
+#who button{display:flex;align-items:center;gap:10px;padding:4px 16px 4px 4px;font-size:18px}#who img{display:block;border-radius:7px}
+#go{min-height:76px;min-width:min(300px,100%);padding:0 30px;border-radius:18px;background:#a33b22;color:#fff;font:400 34px/1 Chango,sans-serif;box-shadow:0 7px 0 #1a100d;margin-bottom:9px}
+#go:not(:disabled):hover{background:#b8472c}#go:not(:disabled):active{transform:translateY(5px);box-shadow:0 2px 0 #1a100d}
+#go:disabled{opacity:1;background:#d9c9a3;color:#5b4a36;font-size:24px;cursor:default}
+#volume{width:96px;height:44px;margin:0;accent-color:#2f8350;cursor:pointer}#note:focus{outline:none}
 button:disabled{opacity:.5}button:hover{background:#fff}button[aria-pressed=true]{background:#2f8350;color:#fff}
 [hidden]{display:none!important}
-body.no3d{background:#eddcae url(preview.jpg) 36% 50%/cover}.no3d #note,.no3d #about{width:fit-content;padding:6px 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df}.no3d #stage,.no3d #peek,.no3d #term,.no3d nav div{display:none!important}
+body.no3d{background:#eddcae url(preview.jpg) 36% 50%/cover}.no3d #note,.no3d #about{width:fit-content;padding:6px 14px;border:3px solid #1a100d;border-radius:12px;background:#fff6df}.no3d #stage,.no3d #peek,.no3d #term,.no3d nav div,.no3d #go{display:none!important}
 button:focus-visible{outline:3px solid #2f5590;outline-offset:3px}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
 <body>
 <div id="stage"></div>
-<header><h1>Still waiting</h1><p id="note" role="status">Opening the office…</p></header>
+<header><h1>Still waiting</h1><p id="note" role="status" tabindex="-1">Opening the office…</p></header>
 <button id="peek" aria-expanded="false" aria-controls="term">Show the check log</button>
 <section id="term" aria-label="ISMIS check log" inert>
 <header><i></i><i></i><i></i><span id="bar"></span><button id="tab"></button></header>
@@ -60,7 +65,12 @@ button:focus-visible{outline:3px solid #2f5590;outline-offset:3px}
 <p id="opensite"><span>Placeholder: no screenshot yet</span><a href="https://ismis.usc.edu.ph/" target="_blank" rel="noopener">Open ISMIS</a></p>
 <p id="source"><span id="from">Sample log</span><label for="csv">Load my ismis_audit.csv</label><input id="csv" type="file" accept=".csv,text/csv"></p>
 </section>
-<nav><div id="move" role="group" aria-label="What happens"></div><div id="who" role="group" aria-label="Which cat"></div><div id="ears" role="group" aria-label="Voice and sound"><button id="talk" aria-pressed="false">Talk to the cat</button><button id="sound" aria-pressed="true">Sound on</button></div></nav>
+<nav>
+<div id="move" role="group" aria-label="What happens"></div>
+<div id="who" role="group" aria-label="Which cat"></div>
+<button id="go" disabled>Pick a cat</button>
+<div id="ears" role="group" aria-label="Voice and sound"><button id="talk" aria-pressed="false" hidden>Talk to the cat</button><button id="sound" aria-pressed="true">Sound on</button><input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume"></div>
+</nav>
 <script>
 function noScene(why) {
   document.body.classList.add('no3d')
@@ -93,6 +103,9 @@ controls.minPolarAngle = Math.PI * .3
 controls.minAzimuthAngle = -.75
 controls.maxAzimuthAngle = .75
 
+// ?dev shows the buttons that jump to any state, with made-up data
+const dev = new URLSearchParams(location.search).has('dev')
+let started = dev
 const CAT = -.46, DESK = { x: .52, z: .02, turn: -.42 }
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches
 const mix = (a, b, t) => a + (b - a) * t
@@ -416,6 +429,12 @@ function tick() {
 }
 function fill() {
   wall.replaceChildren()
+  if (!dev) {
+    for (const t of ['No checks yet.', 'The checker is not connected,', 'so there is nothing real to show.']) wall.append(Object.assign(document.createElement('div'), { textContent: t }))
+    from.textContent = 'The real log will show up here.'
+    document.querySelector('#source label').hidden = document.getElementById('csv').hidden = true
+    return
+  }
   if (!real) for (let i = 0; i < 24; i++) add(sample(), false)
   else {
     next = calm ? real.length : Math.min(24, Math.max(1, real.length - 60))
@@ -530,7 +549,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') open(false) })
 peek.onclick = () => open(!term.classList.contains('open'), true)
 
 // ---- Cats ----
-const cats = { Him: { file: 'character.glb' }, Her: { file: 'character_girl.glb' } }
+const cats = { Him: { file: 'character.glb', face: 'him.jpg' }, Her: { file: 'character_girl.glb', face: 'her.jpg' } }
 // Each button: the clip, the clip that follows it, the screen, the light and the clock
 const moves = {
   'Blank stare': ['idle_stare', null, 'buffering', 'afternoon', 16 * 60 + 58],
@@ -540,7 +559,7 @@ const moves = {
   'Still down': ['check_failed', 'wait', 'error', 'night', 21 * 60 + 47],
   'ISMIS is up!': ['celebrate', 'celebrate_loop', 'up', 'sunrise', 30 * 60],
 }
-let who = cats[recall('cat')] ? recall('cat') : 'Him', move = 'Blank stare', after = null
+let who = Object.hasOwn(cats, recall('cat') ?? '') ? recall('cat') : dev ? 'Him' : null, move = 'Blank stare', after = null
 function clip(name, once, fade) {
   for (const c of Object.values(cats)) {
     if (!c.group) continue
@@ -556,13 +575,12 @@ function clip(name, once, fade) {
 function play(name) {
   const [first, then, show, when, clock] = moves[move = name]
   after = then
-  screen = show
-  ctx()
+  screen = dev ? show : 'buffering'      // never show a made-up error to a visitor
   if (term.classList.contains('open')) mode(show === 'up')
   hour = when
   light.goal = clock
-  queue(show === 'up')
-  if (!real && window.loaded) add(sample())
+  queue(screen === 'up')
+  if (dev && !real && window.loaded) add(sample())
   clip(first, !!then, first === 'celebrate' ? .08 : .35)
   press()
 }
@@ -577,13 +595,51 @@ function button(id, name, act) {
   b.onclick = act
   document.getElementById(id).append(b)
 }
-for (const name in moves) button('move', name, () => play(name))
-for (const name in cats) button('who', name, () => pick(name))
+for (const name in moves) button('move', name, () => { ctx(); play(name) })
+for (const name in cats) {
+  button('who', name, () => pick(name))
+  const face = Object.assign(new Image(64, 64), { src: cats[name].face, alt: '' })
+  document.querySelector('#who button:last-child').prepend(face)
+}
+// Before START: choose a cat. After: only the small controls.
+const go = document.getElementById('go')
+function layout() {
+  document.getElementById('move').hidden = !dev
+  document.getElementById('who').hidden = started && !dev
+  go.hidden = started
+  document.getElementById('ears').hidden = !started
+}
+// The longer the wait, the worse it gets
+const MINUTE = 60000
+function wearDown(since) {
+  const waited = Date.now() - since, mood = waited >= 120 * MINUTE ? '2 hours in' : waited >= 20 * MINUTE ? '20 minutes in' : null
+  if (mood && mood !== move) play(mood)
+}
+go.onclick = () => {
+  started = true
+  ctx()
+  loadSounds()
+  layout()
+  frame()
+  note.textContent = HINT
+  note.focus({ preventScroll: true })
+  play('Press START')
+  const since = Date.now()
+  setInterval(() => wearDown(since), 5000)
+}
 
 // ---- Sounds, all made in code ----
-let audio = null, sound = true
-const ctx = (wake = true) => { audio ??= new AudioContext(); if (wake && audio.state === 'suspended') audio.resume(); return audio }
-const quiet = () => !sound || !audio || talk.on
+let audio = null, master = null, sound = recall('sound') !== 'off', volume = +(recall('volume') ?? .8)
+if (!(volume >= 0 && volume <= 1)) volume = .8
+const setVolume = () => { if (master) master.gain.value = sound ? volume : 0 }
+function openAudio() {
+  audio = new AudioContext()
+  master = audio.createGain()
+  master.connect(audio.destination)
+  setVolume()
+}
+const ctx = (wake = true) => { if (!audio) openAudio(); if (wake && audio.state === 'suspended') audio.resume(); return audio }
+const quiet = () => !started || !sound || !audio || talk.on
 function tone(type, freqs, length, volume, filter) {
   const a = audio, o = a.createOscillator(), g = a.createGain(), t = a.currentTime
   o.type = type
@@ -598,7 +654,7 @@ function tone(type, freqs, length, volume, filter) {
     filter.forEach(([when, v], i) => i ? f.frequency.exponentialRampToValueAtTime(v, t + when * length) : f.frequency.setValueAtTime(v, t))
     out = o.connect(f)
   }
-  out.connect(g).connect(a.destination)
+  out.connect(g).connect(master)
   o.start(t); o.stop(t + length + .02)
 }
 // Files uploaded in the admin page replace the built-in sounds. Without any, or outside the
@@ -624,7 +680,7 @@ function playSound(slot, builtIn) {
   const s = audio.createBufferSource(), g = audio.createGain()
   s.buffer = f.buffer
   g.gain.value = f.volume
-  s.connect(g).connect(audio.destination)
+  s.connect(g).connect(master)
   s.start()
 }
 const voice = () => who === 'Her' ? 1.28 : 1
@@ -673,7 +729,7 @@ function poke(part) {
   if (patience.length > 4) { part = 'enough'; patience = [] }
   const p = pokes[part]
   react = { part, age: 0, ...p }
-  ctx()
+  if (started) ctx()
   playSound(part, p.noise)
   if (words) spawn(p.art ??= word(p.say, p.color, 84), at(cats[who], 'head', rnd(.2, .34), rnd(.4, .55), .3), { life: 1.3, from: .12, to: .36, wide: 2, move: [.05, .2, 0], spin0: rnd(-.15, .15), front: true })
 }
@@ -761,7 +817,7 @@ function repeat() {
   s.playbackRate.value = who === 'Her' ? 1.62 : 1.4
   g.gain.value = Math.min(12, .85 / peak)
   meter.fftSize = 512
-  s.connect(g).connect(meter).connect(audio.destination)
+  s.connect(g).connect(meter).connect(master)
   Object.assign(talk, { state: 'speaking', playing: s, meter })
   s.onended = () => { talk.playing = talk.meter = null; setTimeout(() => { if (talk.on) talk.state = 'listening' }, 250) }
   s.start()
@@ -776,12 +832,21 @@ findMic()
 navigator.mediaDevices?.addEventListener?.('devicechange', findMic)
 talkButton.onclick = () => talk.on ? stopTalking() : startTalking()
 addEventListener('visibilitychange', () => { if (document.hidden) stopTalking() })
-document.getElementById('sound').onclick = e => {
-  sound = !sound
-  ctx()
-  e.target.textContent = sound ? 'Sound on' : 'Sound off'
-  e.target.setAttribute('aria-pressed', sound)
+const soundButton = document.getElementById('sound'), slider = document.getElementById('volume')
+function showSound() {
+  soundButton.textContent = sound ? 'Sound on' : 'Sound off'
+  soundButton.setAttribute('aria-pressed', sound)
+  slider.value = volume
+  setVolume()
 }
+soundButton.onclick = () => { sound = !sound; remember('sound', sound ? 'on' : 'off'); ctx(); showSound() }
+slider.oninput = () => {
+  volume = +slider.value
+  sound = volume > 0
+  remember('volume', volume); remember('sound', sound ? 'on' : 'off')
+  showSound()
+}
+showSound()
 
 // ---- Small movements added on top of whatever clip is playing ----
 const undo = [], rad = Math.PI / 180, samples = new Float32Array(512)
@@ -889,9 +954,9 @@ jobs.push(loader.loadAsync('monitor.glb').then(g => {
   scene.add(g.scene)
 }))
 
-loadSounds()
+if (dev) loadSounds()      // visitors load them on START
 fill()
-if (!calm) setInterval(tick, 1600)
+if (dev && !calm) setInterval(tick, 1600)
 let last = performance.now()
 renderer.setAnimationLoop(now => {
   const dt = Math.min(.1, (now - last) / 1000)
@@ -912,8 +977,8 @@ renderer.setAnimationLoop(now => {
   renderer.render(scene, camera)
 })
 const office = Promise.all(jobs)
-const controlsOn = on => { for (const b of document.querySelectorAll('#move button, #talk')) b.disabled = !on }
-function progress(part) { note.textContent = `Waking the cat up… ${Math.min(99, Math.round(part * 100))}%` }
+const controlsOn = on => { go.disabled = !on; for (const b of document.querySelectorAll('#move button, #talk')) b.disabled = !on }
+function progress(part) { go.textContent = `Loading ${Math.min(99, Math.round(part * 100))}%` }
 async function pick(name) {
   who = name
   react = null
@@ -923,18 +988,21 @@ async function pick(name) {
   if (!c.group) { controlsOn(false); progress(0) }
   try { await Promise.all([office, loadCat(c)]) } catch (e) {
     console.error(e)
-    if (who === name) note.textContent = 'A model did not load. Reload the page to try again.'
+    if (who === name) { go.textContent = 'Oops'; note.textContent = 'A model did not load. Reload the page to try again.' }
     return
   }
   if (who !== name) return      // they changed their mind while it loaded
   controlsOn(true)
-  note.textContent = HINT
+  go.textContent = 'START'
   play(move)
   window.cats = cats
   window.loaded = true
 }
 for (const b of document.querySelectorAll('#who button, #sound')) b.disabled = false
-pick(who)
+layout()
+frame()
+note.textContent = dev ? HINT : 'Pick a cat. It waits for ISMIS so you don\'t have to.'
+if (who) pick(who)
 </script>
 </body>
 </html>
