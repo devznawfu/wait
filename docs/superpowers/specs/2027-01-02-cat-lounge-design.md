@@ -24,7 +24,7 @@ room directly, so people who only want ISMIS are one tap away. The choice of cat
 ## Rooms
 
 All rooms are seen from the front, like a dollhouse, in the current flat cartoon style with dark
-outlines. On a wide screen the whole room fits. On a phone the camera follows the cat sideways.
+outlines. The camera does not turn. On a wide screen the whole room fits. On a phone the camera follows the cat sideways.
 
 | | Laboratory | Comfy lounge | Classroom |
 |---|---|---|---|
@@ -66,6 +66,11 @@ game survives leaving the table, until the page closes. Playing other people com
 - **Colors:** 6 fur palettes per model, so 12 looks.
 - **New clips:** `walk`, `sit_down`, `sit`, `sit_type`, `sit_think`, `nap`, `wave`, `shrug`. Legs are
   single stiff bones, so walking is a waddle and sitting is with legs straight out.
+- **Talking:** when a cat says a line, its mouth moves with the letters while the speech bubble is up, and
+  its head bobs a little. This works for every cat, in any pose. With the mic, the visitor's own cat still
+  follows the loudness of the voice.
+- **Eyes:** they follow the pointer while it moves. Otherwise each cat glances around on its own timing,
+  mostly back at the visitor, and later at whoever is talking.
 - **Poking, following the pointer and "Talk to the cat"** keep working in every room.
 - **Computer cats:** at most 2 per room, from the lounge phase on. They wander, sit, nap and use preset
   lines. They wear a "BOT" name tag and never count as visitors, so the site does not fake a crowd.
